@@ -1,0 +1,165 @@
+// Pure logic: priorities and session generation. No DOM, no storage.
+
+export const NEUTRAL_SCORE = 2;
+// Share of session time a zone attracts, by test score (0 = stiff … 3 = mobile).
+export const WEIGHT_BY_SCORE = [6, 3.5, 2, 1];
+// Manual adjustment: -1 "moins", 0 "auto", 1 "plus".
+export const MOD_FACTOR = { '-1': 0.4, 0: 1, 1: 2 };
+
+export const PREP_SEC = 10; // time to get into position
+export const SWITCH_SEC = 5; // time to change side
+
+const POS_ORDER = ['debout', 'genoux', 'assis', 'sol'];
+const DAY_MS = 86400000;
+// Time already spent on a zone over this window counts against it, so that
+// low-priority zones still come back from time to time.
+const BALANCE_WINDOW_MS = 7 * DAY_MS;
+
+/** History entries that can be trusted (storage may hold anything). */
+function validHistory(history) {
+  return (Array.isArray(history) ? history : []).filter(
+    (h) => h && Number.isFinite(h.ts) && Array.isArray(h.items),
+  );
+}
+
+export function scoreOf(profile, zoneId) {
+  const s = profile?.scores?.[zoneId];
+  return Number.isInteger(s) && s >= 0 && s <= 3 ? s : NEUTRAL_SCORE;
+}
+
+export function zoneWeight(profile, zoneId) {
+  const mod = profile?.mods?.[zoneId];
+  return WEIGHT_BY_SCORE[scoreOf(profile, zoneId)] * (Object.hasOwn(MOD_FACTOR, mod) ? MOD_FACTOR[mod] : 1);
+}
+
+/** Zones sorted from highest to lowest priority. */
+export function priorities(profile, zones) {
+  return zones
+    .map((z) => ({ ...z, score: scoreOf(profile, z.id), weight: zoneWeight(profile, z.id) }))
+    .sort((a, b) => b.weight - a.weight);
+}
+
+export function holdSeconds(ex) {
+  return ex.sec * (ex.sides ? 2 : 1);
+}
+
+/** Full time an exercise takes in a session, transitions included. */
+export function exerciseCost(ex) {
+  return holdSeconds(ex) + PREP_SEC + (ex.sides ? SWITCH_SEC : 0);
+}
+
+export function sessionSeconds(session) {
+  return session.reduce((sum, ex) => sum + exerciseCost(ex), 0);
+}
+
+/** Highest exercise level offered to a zone: the most demanding ones wait until it loosens up. */
+export function maxLevel(profile, zoneId) {
+  return scoreOf(profile, zoneId) <= 1 ? 2 : 3;
+}
+
+/** Map exercise id -> timestamp of the last time it was done. */
+export function lastDoneMap(history) {
+  const map = {};
+  for (const h of validHistory(history)) {
+    for (const id of h.items) {
+      if (!(id in map) || h.ts > map[id]) map[id] = h.ts;
+    }
+  }
+  return map;
+}
+
+/**
+ * Build a session that fits in `minutes`.
+ * Time is shared between zones in proportion to their weight, counting what was
+ * done over the last 7 days; inside a zone, the exercises done least recently
+ * come first; stiff zones do not get the most demanding exercises.
+ */
+export function generateSession({
+  profile,
+  minutes,
+  history = [],
+  exercises,
+  zones,
+  rng = Math.random,
+  now = Date.now(),
+}) {
+  const budget = minutes * 60;
+  const lastDone = lastDoneMap(history);
+  const weight = {};
+  const alloc = {};
+  for (const z of zones) {
+    weight[z.id] = zoneWeight(profile, z.id);
+    alloc[z.id] = 0;
+  }
+  const credit = (ex) => {
+    alloc[ex.zone] += holdSeconds(ex);
+    for (const id of ex.also ?? []) {
+      if (Object.hasOwn(alloc, id)) alloc[id] += holdSeconds(ex) / 2;
+    }
+  };
+  const known = new Map(exercises.filter((ex) => Object.hasOwn(weight, ex.zone)).map((ex) => [ex.id, ex]));
+  for (const h of validHistory(history)) {
+    if (h.ts > now || now - h.ts > BALANCE_WINDOW_MS) continue;
+    for (const id of h.items) {
+      if (known.has(id)) credit(known.get(id));
+    }
+  }
+  const eligible = [...known.values()].filter((ex) => ex.level <= maxLevel(profile, ex.zone));
+
+  const picked = [];
+  let used = 0;
+  for (;;) {
+    const remaining = budget - used;
+    const candidates = eligible.filter(
+      (ex) => !picked.includes(ex) && exerciseCost(ex) <= remaining,
+    );
+    if (!candidates.length) break;
+
+    // Zone most behind its share of time (small jitter breaks ties differently each day).
+    let zone = null;
+    let best = -Infinity;
+    for (const id of new Set(candidates.map((ex) => ex.zone))) {
+      const need = (weight[id] / (alloc[id] + 60)) * (1 + rng() * 0.1);
+      if (need > best) {
+        best = need;
+        zone = id;
+      }
+    }
+
+    // In that zone: least recently done first, with some randomness.
+    let choice = null;
+    let bestFresh = -Infinity;
+    for (const ex of candidates) {
+      if (ex.zone !== zone) continue;
+      const days = ex.id in lastDone ? Math.min(30, (now - lastDone[ex.id]) / DAY_MS) : 30;
+      const fresh = days + rng() * 5;
+      if (fresh > bestFresh) {
+        bestFresh = fresh;
+        choice = ex;
+      }
+    }
+
+    picked.push(choice);
+    used += exerciseCost(choice);
+    credit(choice);
+  }
+
+  const zoneIndex = Object.fromEntries(zones.map((z, i) => [z.id, i]));
+  return picked.sort(
+    (a, b) =>
+      POS_ORDER.indexOf(a.pos) - POS_ORDER.indexOf(b.pos) || zoneIndex[a.zone] - zoneIndex[b.zone],
+  );
+}
+
+/** Flatten a session into timed steps for the player. */
+export function buildSteps(session) {
+  const steps = [];
+  session.forEach((ex, exIndex) => {
+    const sides = ex.sides ? ['Côté gauche', 'Côté droit'] : [null];
+    sides.forEach((side, i) => {
+      steps.push({ type: 'prep', sec: i === 0 ? PREP_SEC : SWITCH_SEC, ex, exIndex, side });
+      steps.push({ type: 'hold', sec: ex.sec, ex, exIndex, side, last: i === sides.length - 1 });
+    });
+  });
+  return steps;
+}
