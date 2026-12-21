@@ -8,9 +8,12 @@ sur chaque téléphone (pas de backend, pas de compte).
 - Deux types de séance : Quotidienne (étirements tenus, 6/15/20 min, selon les priorités) et Activation
   (mouvements dynamiques, 3/6/12 min, selon le sport : CrossFit, course, golf, vélo ; `SPORTS` et
   `ACTIVATIONS` dans `js/data.js`).
+- Animations : chaque étirement a un personnage articulé animé (mise en position, tenue, zone étirée en
+  surbrillance), dessiné en SVG par `js/figure.js` à partir des postures de `js/poses.js`. Léger, hors ligne.
+  Les 27 mouvements d'activation n'en ont pas encore (lien de recherche YouTube à la place).
 - Vidéos : l'app lit `videos/<id exercice>.mp4` (5 s, muet, en boucle) quand le fichier existe, sinon lien de
   recherche YouTube. Après ajout de clips : `npm run videos` (régénère `js/videos.js`). Les clips ne sont
-  pas gardés hors ligne. Aucun clip pour l'instant (98 à produire).
+  pas gardés hors ligne. Aucun clip : un clip, s'il existe, passe avant l'animation.
 - Génération de séance quotidienne pondérée par les priorités, équilibrée sur 7 jours glissants
   (les zones peu prioritaires reviennent de temps en temps), rotation selon l'historique, exercices de
   niveau 3 réservés aux zones notées 2 ou 3 (`js/engine.js`, testé par `npm test`).
@@ -30,8 +33,8 @@ sur chaque téléphone (pas de backend, pas de compte).
 ## Prochaines actions
 - En ligne : https://paulgrvd.github.io/dowog/ (GitHub Pages, dépôt public PaulGrvd/dowog, branche `main` ;
   chaque push sur `main` republie). Paul a autorisé Claude à publier ce site (2026-12-21).
-- Produire les 98 clips : Higgsfield demande environ 35 crédits par clip de 5 s (solde : 10 crédits au
-  2026-12-21), décision de Paul en attente. Format cible : mp4 H.264 16:9, 480p, sans son.
+- Animer les 27 mouvements d'activation (ajouter leurs postures dans `js/poses.js`, avec `loop: true`).
+- Clips vidéo IA abandonnés pour l'instant (Higgsfield : offre payante requise, 5 à 35 crédits par clip).
 - Tester sur iPhone et Android réels (son, vibration, écran allumé, installation).
 - À chaque mise en ligne d'une nouvelle version, incrémenter `CACHE` dans `sw.js`.
 - Pas encore de `.envrc`.

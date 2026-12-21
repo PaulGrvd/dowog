@@ -262,3 +262,16 @@ test('activation: the zones of the sport dominate, stiff ones a little more', ()
   const stiffWrists = { scores: { ...allScores(3), wrists: 0 } };
   assert.ok(sum(golf, stiffWrists, ['wrists']) > sum(golf, { scores: allScores(3) }, ['wrists']));
 });
+
+test('motion: every stretch has an animated figure that renders', async () => {
+  const { POSES } = await import('../js/poses.js');
+  const { figureSvg } = await import('../js/figure.js');
+  for (const ex of EXERCISES) {
+    assert.ok(POSES[ex.id], `no pose for ${ex.id}`);
+    const svg = figureSvg(POSES[ex.id]);
+    assert.ok(svg.startsWith('<svg') && svg.includes('<animate'), ex.id);
+    assert.ok(!svg.includes('NaN'), ex.id);
+  }
+  for (const id of Object.keys(POSES)) assert.ok(ALL_EXERCISES.some((e) => e.id === id), `unknown ${id}`);
+  assert.ok(!figureSvg(POSES['hip-lunge'], { animate: false }).includes('<animate'));
+});

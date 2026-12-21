@@ -197,6 +197,8 @@ input {
 .next { display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; }
 .next .video { margin: -10px 0 -10px -12px; }
 .next span { text-align: right; }
+.demo.motion { aspect-ratio: 5 / 3; background: var(--bg); border: 1px solid var(--line); overflow: hidden; }
+.figure { display: block; width: 100%; height: 100%; }
 .player.has-video .dial { width: min(38vw, 150px); margin: 0 auto; }
 .player.has-video .clock { font-size: clamp(34px, 10vw, 44px); }
 .controls { margin-top: auto; display: grid; grid-template-columns: 64px 1fr 64px; gap: 10px; }

@@ -1,5 +1,7 @@
 import { ZONES, TESTS, ALL_EXERCISES, SPORTS } from './data.js';
 import { VIDEOS } from './videos.js';
+import { POSES } from './poses.js';
+import { figureSvg } from './figure.js';
 import { generateSession, sessionSeconds, exerciseCost, priorities, scoreOf, buildSteps } from './engine.js';
 import { load, save, clear, emptyState } from './store.js';
 
@@ -50,10 +52,16 @@ function newSession() {
   });
 }
 
-/** The 5-second clip when there is one, otherwise a link to a video search. */
+const stillOnly = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+const hasDemo = (ex) => VIDEOS.has(ex.id) || Object.hasOwn(POSES, ex.id);
+
+/** A clip when there is one, else the animated figure, else a link to a video search. */
 function demo(ex, label) {
   if (VIDEOS.has(ex.id)) {
     return `<video class="demo" src="videos/${ex.id}.mp4" autoplay loop muted playsinline preload="auto" aria-label="Démonstration : ${esc(ex.name)}"></video>`;
+  }
+  if (Object.hasOwn(POSES, ex.id)) {
+    return `<div class="demo motion">${figureSvg(POSES[ex.id], { animate: !stillOnly })}</div>`;
   }
   return `<a class="video" href="${esc(videoUrl(ex))}" target="_blank" rel="noopener">${label}</a>`;
 }
@@ -338,7 +346,7 @@ function viewPlayer() {
     step.type === 'hold'
       ? ex.dyn ? 'En mouvement' : 'Tiens la position'
       : step.side === 'Côté droit' ? 'Change de côté' : 'Installe-toi';
-  const hasVideo = VIDEOS.has(ex.id);
+  const hasVideo = hasDemo(ex);
   const flash = player.flash ? 'enter' : '';
   player.flash = false;
   return `
