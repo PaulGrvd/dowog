@@ -21,7 +21,8 @@ sur chaque téléphone (pas de backend, pas de compte).
 - `npm run icons` : régénère les icônes.
 
 ## Prochaines actions
-- Choisir l'hébergement (HTTPS obligatoire pour installer la PWA) et déployer : c'est Paul qui lance.
+- En ligne : https://paulgrvd.github.io/dowog/ (GitHub Pages, dépôt public PaulGrvd/dowog, branche `main` ;
+  chaque push sur `main` republie). Paul a autorisé Claude à publier ce site (2026-12-21).
 - Tester sur iPhone et Android réels (son, vibration, écran allumé, installation).
 - À chaque mise en ligne d'une nouvelle version, incrémenter `CACHE` dans `sw.js`.
-- Pas encore de `.envrc` ni de dépôt git.
+- Pas encore de `.envrc`.
