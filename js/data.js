@@ -240,3 +240,49 @@ export const EXERCISES = [
   E('an-downdog', 'Chien tête en bas', 'ankles', 'genoux', false, 60, 2, 'Mains et pieds au sol, hanches hautes. Pédale lentement pour enfoncer un talon après l\'autre.', ['hamstrings']),
   E('an-toes', 'Assis sur les talons, orteils retournés', 'ankles', 'genoux', false, 45, 2, 'À genoux, orteils retournés au sol, assieds-toi sur les talons. Dose avec les mains au sol.'),
 ];
+
+// Sports for activation sessions: how much each zone matters before that sport.
+export const SPORTS = [
+  { id: 'crossfit', label: 'CrossFit', zones: { ankles: 3, hips: 3, shoulders: 3, thoracic: 3, wrists: 2, adductors: 2, glutes: 2, hamstrings: 2, quads: 1, lowback: 1 } },
+  { id: 'running', label: 'Course', zones: { ankles: 3, hips: 3, hamstrings: 3, glutes: 3, quads: 2, adductors: 1, lowback: 1, thoracic: 1 } },
+  { id: 'golf', label: 'Golf', zones: { thoracic: 3, glutes: 3, shoulders: 3, hips: 2, wrists: 2, lowback: 2, hamstrings: 2, neck: 1 } },
+  { id: 'cycling', label: 'Vélo', zones: { hips: 3, quads: 3, glutes: 2, hamstrings: 2, ankles: 2, lowback: 2, thoracic: 2, neck: 1, shoulders: 1 } },
+];
+
+// Activation: dynamic moves done continuously for `sec` (per side when sides is true).
+const A = (id, name, zone, pos, sides, sec, cues, also = []) => ({
+  id, name, zone, pos, sides, sec, level: 1, cues, also, dyn: true,
+});
+
+export const ACTIVATIONS = [
+  A('act-neck-arcs', 'Demi-cercles de la tête', 'neck', 'debout', false, 30, 'Menton vers la poitrine, dessine lentement un demi-cercle d\'une épaule à l\'autre. Ne passe pas par l\'arrière.'),
+  A('act-neck-turns', 'Rotations lentes de la tête', 'neck', 'debout', false, 20, 'Regarde loin par-dessus une épaule, puis l\'autre, sans à-coup. Les épaules restent basses.'),
+  A('act-arm-circles', 'Cercles de bras', 'shoulders', 'debout', false, 30, 'Grands cercles bras tendus, vers l\'avant puis vers l\'arrière à mi-temps. Les côtes ne s\'ouvrent pas.'),
+  A('act-pass-through', 'Passages d\'épaules au bâton', 'shoulders', 'debout', false, 30, 'Bâton ou serviette tenu large, bras tendus. Passe-le au-dessus de la tête jusque derrière le dos, et reviens.', ['thoracic']),
+  A('act-scap-pushup', 'Pompes scapulaires', 'shoulders', 'genoux', false, 30, 'En planche ou à quatre pattes, coudes tendus. Laisse la poitrine descendre entre les omoplates, puis repousse le sol.'),
+  A('act-trunk-twist', 'Rotations du buste debout', 'thoracic', 'debout', false, 30, 'Bras croisés ou bâton sur les épaules, bassin de face. Tourne le buste d\'un côté puis de l\'autre, de plus en plus loin.', ['lowback']),
+  A('act-quad-rot', 'Rotations à quatre pattes', 'thoracic', 'genoux', true, 20, 'Une main à la nuque. Amène le coude vers le poignet opposé, puis ouvre-le vers le plafond en suivant du regard.'),
+  A('act-wrist-circles', 'Cercles de poignets', 'wrists', 'debout', false, 30, 'Doigts entrelacés, dessine des cercles amples dans un sens puis dans l\'autre.'),
+  A('act-wrist-rocks', 'Bascules de poignets', 'wrists', 'genoux', false, 30, 'À quatre pattes, paumes à plat. Avance les épaules au-delà des poignets, reviens, puis décris de petits cercles.'),
+  A('act-catcow', 'Chat-vache rythmé', 'lowback', 'genoux', false, 30, 'À quatre pattes, enchaîne dos rond et dos creux au rythme du souffle, sans forcer les fins de course.', ['thoracic']),
+  A('act-side-bends', 'Inclinaisons latérales', 'lowback', 'debout', false, 30, 'Un bras au-dessus de la tête, incline-toi à l\'opposé, puis change. Reste dans un plan, sans tourner le buste.'),
+  A('act-lunge-twist', 'Grande fente avec rotation', 'hips', 'genoux', true, 30, 'Grande fente, main opposée au sol. Coude intérieur vers le sol, puis ouvre le bras vers le plafond. Répète.', ['thoracic', 'hamstrings']),
+  A('act-hip-circles', 'Cercles de hanche à quatre pattes', 'hips', 'genoux', true, 20, 'À quatre pattes, décolle un genou et dessine de grands cercles lents avec la hanche. Le dos ne bouge pas.', ['glutes']),
+  A('act-high-knees', 'Montées de genoux en marchant', 'hips', 'debout', false, 30, 'Sur place, monte un genou haut, attrape-le une seconde contre la poitrine, puis l\'autre. Reste grand.', ['glutes']),
+  A('act-bridge', 'Pont fessier', 'glutes', 'sol', false, 30, 'Sur le dos, pieds à plat. Monte le bassin en serrant les fessiers, tiens une seconde, redescends.'),
+  A('act-9090-switch', 'Bascules 90/90', 'glutes', 'assis', false, 40, 'Assis, genoux pliés, pieds écartés. Laisse tomber les deux genoux d\'un côté, puis de l\'autre, buste droit.', ['hips']),
+  A('act-leg-swing', 'Balancements de jambe avant-arrière', 'hamstrings', 'debout', true, 20, 'En appui sur une jambe (tiens-toi si besoin), balance l\'autre d\'avant en arrière, de plus en plus haut.', ['hips']),
+  A('act-inchworm', 'Chenille', 'hamstrings', 'debout', false, 40, 'Mains au sol, marche avec les mains jusqu\'à la planche, puis ramène les pieds vers les mains, jambes presque tendues.', ['shoulders']),
+  A('act-good-morning', 'Good morning sans charge', 'hamstrings', 'debout', false, 30, 'Mains à la nuque, genoux souples. Recule les hanches, buste vers l\'horizontale dos plat, puis redresse-toi.', ['lowback']),
+  A('act-reverse-lunge', 'Fentes arrière alternées', 'quads', 'debout', false, 40, 'Recule un pied, descends le genou près du sol, bassin rentré, puis reviens et change de jambe.', ['hips', 'glutes']),
+  A('act-heel-pull', 'Talon-fesse en marchant', 'quads', 'debout', false, 30, 'Sur place, attrape une cheville et amène le talon à la fesse une seconde, puis l\'autre. Genoux serrés.'),
+  A('act-side-swing', 'Balancements de jambe latéraux', 'adductors', 'debout', true, 20, 'Face à un appui, balance une jambe de côté puis devant l\'autre, comme un pendule.', ['glutes']),
+  A('act-cossack', 'Squats cosaques alternés', 'adductors', 'debout', false, 40, 'Pieds très écartés, descends sur une jambe puis glisse sur l\'autre. Talon de la jambe pliée au sol.', ['hips', 'ankles']),
+  A('act-squat-pry', 'Squat profond, bascules', 'ankles', 'debout', false, 40, 'Accroupi, talons au sol. Transfère le poids d\'un pied à l\'autre en poussant le genou loin devant les orteils.', ['hips', 'adductors']),
+  A('act-ankle-rocks', 'Bascules de cheville en fente', 'ankles', 'genoux', true, 20, 'Un genou au sol. Pousse le genou avant loin devant les orteils, talon collé, puis reviens. Répète.'),
+  A('act-pedal-dog', 'Pédalage en chien tête en bas', 'ankles', 'genoux', false, 30, 'Mains et pieds au sol, hanches hautes. Enfonce un talon puis l\'autre, en rythme.', ['hamstrings']),
+  A('act-pogo', 'Petits sauts sur place', 'ankles', 'debout', false, 20, 'Petits rebonds jambes presque tendues, sur l\'avant du pied. Les talons effleurent le sol.'),
+];
+
+export const ALL_EXERCISES = [...EXERCISES, ...ACTIVATIONS];
+

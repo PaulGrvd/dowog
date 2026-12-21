@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { ZONES, TESTS, EXERCISES } from '../js/data.js';
+import { ZONES, TESTS, EXERCISES, ACTIVATIONS, ALL_EXERCISES, SPORTS } from '../js/data.js';
 import {
   generateSession,
   sessionSeconds,
@@ -23,7 +23,7 @@ function seeded(seed) {
 
 const allScores = (v) => Object.fromEntries(ZONES.map((z) => [z.id, v]));
 const gen = (profile, minutes, extra = {}) =>
-  generateSession({ profile, minutes, exercises: EXERCISES, zones: ZONES, rng: seeded(1), ...extra });
+  generateSession({ profile, minutes, exercises: ALL_EXERCISES, zones: ZONES, rng: seeded(1), ...extra });
 
 function timeByZone(session) {
   const t = {};
@@ -33,8 +33,8 @@ function timeByZone(session) {
 
 test('data: ids are unique and reference known zones', () => {
   const zoneIds = new Set(ZONES.map((z) => z.id));
-  assert.equal(new Set(EXERCISES.map((e) => e.id)).size, EXERCISES.length);
-  for (const ex of EXERCISES) {
+  assert.equal(new Set(ALL_EXERCISES.map((e) => e.id)).size, ALL_EXERCISES.length);
+  for (const ex of ALL_EXERCISES) {
     assert.ok(zoneIds.has(ex.zone), ex.id);
     for (const a of ex.also) assert.ok(zoneIds.has(a), ex.id);
     assert.ok([1, 2, 3].includes(ex.level), ex.id);
@@ -218,4 +218,47 @@ test('steps: durations match the session cost', () => {
   assert.equal(own[1].last, false);
   assert.equal(own[3].last, true);
   assert.equal(own.reduce((sum, st) => sum + st.sec, 0), exerciseCost(twoSided));
+});
+
+test('data: every zone has a dynamic move and sports reference known zones', () => {
+  const zoneIds = new Set(ZONES.map((z) => z.id));
+  for (const z of ZONES) assert.ok(ACTIVATIONS.some((e) => e.zone === z.id), z.id);
+  assert.ok(ACTIVATIONS.every((e) => e.dyn) && EXERCISES.every((e) => !e.dyn));
+  for (const sport of SPORTS) {
+    for (const id of Object.keys(sport.zones)) assert.ok(zoneIds.has(id), `${sport.id}: ${id}`);
+  }
+});
+
+test('daily sessions hold static stretches only, activations dynamic moves only', () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    assert.ok(gen({ scores: allScores(2) }, 15, { rng: seeded(seed) }).every((e) => !e.dyn));
+    for (const sport of SPORTS) {
+      for (const minutes of [3, 6, 12]) {
+        const s = gen({ scores: allScores(2) }, minutes, { rng: seeded(seed), focus: sport.zones });
+        const total = sessionSeconds(s);
+        assert.ok(s.length > 0 && s.every((e) => e.dyn));
+        assert.ok(total <= minutes * 60 && total >= minutes * 60 - 60, `${sport.id} ${minutes}: ${total}s`);
+        assert.equal(new Set(s).size, s.length);
+        assert.equal(buildSteps(s).reduce((sum, st) => sum + st.sec, 0), total);
+      }
+    }
+  }
+});
+
+test('activation: the zones of the sport dominate, stiff ones a little more', () => {
+  const sum = (focus, profile, ids) => {
+    let t = 0;
+    for (let seed = 1; seed <= 30; seed++) {
+      const by = timeByZone(gen(profile, 6, { rng: seeded(seed), focus }));
+      for (const id of ids) t += by[id] ?? 0;
+    }
+    return t;
+  };
+  const neutral = { scores: allScores(2) };
+  const golf = SPORTS.find((s) => s.id === 'golf').zones;
+  const running = SPORTS.find((s) => s.id === 'running').zones;
+  assert.ok(sum(golf, neutral, ['thoracic', 'shoulders']) > 2 * sum(golf, neutral, ['ankles', 'quads']));
+  assert.ok(sum(running, neutral, ['ankles', 'hamstrings']) > 2 * sum(running, neutral, ['shoulders', 'wrists']));
+  const stiffWrists = { scores: { ...allScores(3), wrists: 0 } };
+  assert.ok(sum(golf, stiffWrists, ['wrists']) > sum(golf, { scores: allScores(3) }, ['wrists']));
 });

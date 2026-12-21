@@ -1,5 +1,5 @@
 // Offline support: serve from cache, refresh the cache in the background.
-const CACHE = 'dowog-v1';
+const CACHE = 'dowog-v2';
 const ASSETS = [
   './',
   'styles.css',
@@ -8,6 +8,7 @@ const ASSETS = [
   'js/data.js',
   'js/engine.js',
   'js/store.js',
+  'js/videos.js',
   'icons/icon-192.png',
   'icons/icon-512.png',
 ];
@@ -32,7 +33,10 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('fetch', (event) => {
   const { request } = event;
-  if (request.method !== 'GET' || new URL(request.url).origin !== self.location.origin) return;
+  const url = new URL(request.url);
+  if (request.method !== 'GET' || url.origin !== self.location.origin) return;
+  // Clips are streamed by the browser (range requests): not kept offline.
+  if (request.headers.has('range') || url.pathname.includes('/videos/')) return;
   event.respondWith(
     caches.open(CACHE).then(async (cache) => {
       const cached = await cache.match(request, { ignoreSearch: true });

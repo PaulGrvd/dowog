@@ -8,7 +8,9 @@ export const emptyState = () => ({
   mods: {}, // zone id -> -1 | 0 | 1
   history: [], // { ts, sec, items: [exercise id] }
   testedAt: null,
-  minutes: 15,
+  kind: 'daily', // daily | activation
+  sport: 'crossfit',
+  minutesBy: { daily: 15, activation: 6 },
 });
 
 export function load() {
@@ -21,7 +23,7 @@ export function load() {
     for (const key of ['scores', 'mods']) {
       if (!state[key] || typeof state[key] !== 'object') state[key] = {};
     }
-    if (!(state.minutes > 0)) state.minutes = 15;
+    if (!state.minutesBy || typeof state.minutesBy !== 'object') state.minutesBy = emptyState().minutesBy;
     return state;
   } catch {
     return emptyState();

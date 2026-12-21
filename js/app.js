@@ -1,11 +1,15 @@
-import { ZONES, TESTS, EXERCISES } from './data.js';
+import { ZONES, TESTS, ALL_EXERCISES, SPORTS } from './data.js';
+import { VIDEOS } from './videos.js';
 import { generateSession, sessionSeconds, exerciseCost, priorities, scoreOf, buildSteps } from './engine.js';
 import { load, save, clear, emptyState } from './store.js';
 
 const $app = document.getElementById('app');
 const zoneLabel = Object.fromEntries(ZONES.map((z) => [z.id, z.label]));
-const exById = Object.fromEntries(EXERCISES.map((e) => [e.id, e]));
-const DURATIONS = [10, 15, 20, 30];
+const exById = Object.fromEntries(ALL_EXERCISES.map((e) => [e.id, e]));
+const KINDS = {
+  daily: { label: 'Quotidienne', durations: [6, 15, 20] },
+  activation: { label: 'Activation', durations: [3, 6, 12] },
+};
 const SCORE_LABEL = ['Très raide', 'Raide', 'Correct', 'Souple'];
 const MODS = [[-1, 'Moins'], [0, 'Auto'], [1, 'Plus']];
 const RING = 2 * Math.PI * 54;
@@ -27,14 +31,31 @@ const holdLabel = (ex) => (ex.sides ? `2 × ${ex.sec} s` : `${ex.sec} s`);
 const videoUrl = (ex) =>
   ex.video || `https://www.youtube.com/results?search_query=${encodeURIComponent(`${ex.name} étirement`)}`;
 
+const kind = () => (state.kind in KINDS ? state.kind : 'daily');
+const sport = () => SPORTS.find((s) => s.id === state.sport) ?? SPORTS[0];
+function sessionMinutes() {
+  const { durations } = KINDS[kind()];
+  const m = state.minutesBy[kind()];
+  return durations.includes(m) ? m : durations[1];
+}
+
 function newSession() {
   session = generateSession({
     profile: state,
-    minutes: state.minutes,
+    minutes: sessionMinutes(),
     history: state.history,
-    exercises: EXERCISES,
+    exercises: ALL_EXERCISES,
     zones: ZONES,
+    focus: kind() === 'activation' ? sport().zones : null,
   });
+}
+
+/** The 5-second clip when there is one, otherwise a link to a video search. */
+function demo(ex, label) {
+  if (VIDEOS.has(ex.id)) {
+    return `<video class="demo" src="videos/${ex.id}.mp4" autoplay loop muted playsinline preload="auto" aria-label="Démonstration : ${esc(ex.name)}"></video>`;
+  }
+  return `<a class="video" href="${esc(videoUrl(ex))}" target="_blank" rel="noopener">${label}</a>`;
 }
 
 function go(next) {
@@ -139,7 +160,8 @@ function record(ex) {
   if (player.done.has(ex.id)) return;
   player.done.add(ex.id);
   if (!player.entry) {
-    player.entry = { ts: Date.now(), sec: 0, items: [] };
+    player.entry = { ts: Date.now(), sec: 0, items: [], kind: kind() };
+    if (kind() === 'activation') player.entry.sport = sport().id;
     state.history.push(player.entry);
   }
   player.entry.items.push(ex.id);
@@ -263,29 +285,39 @@ function viewHome() {
   if (!session) newSession();
   const top = priorities(state, ZONES).slice(0, 3);
   const total = sessionSeconds(session);
+  const activation = kind() === 'activation';
+  const seg = (label, action, items, current) => `
+    <div class="seg" role="group" aria-label="${label}">
+      ${items.map(([value, text]) => `<button data-action="${action}" data-value="${value}" aria-pressed="${value === current}">${text}</button>`).join('')}
+    </div>`;
   return `
   <section class="screen with-tabs with-cta">
     <p class="eyebrow">Séance du jour</p>
     <h1>Salut ${esc(state.name)}</h1>
-    <p class="lead">Priorités : ${top.map((z) => `<b>${esc(z.label)}</b>`).join(', ')}.</p>
-    <div class="seg" role="group" aria-label="Durée de la séance">
-      ${DURATIONS.map(
-        (m) =>
-          `<button data-action="minutes" data-min="${m}" aria-pressed="${m === state.minutes}">${m} min</button>`,
-      ).join('')}
-    </div>
+    ${seg('Type de séance', 'kind', Object.entries(KINDS).map(([id, k]) => [id, k.label]), kind())}
+    ${activation ? seg('Sport', 'sport', SPORTS.map((s) => [s.id, s.label]), sport().id) : ''}
+    ${seg('Durée de la séance', 'minutes', KINDS[kind()].durations.map((m) => [m, `${m} min`]), sessionMinutes())}
+    <p class="lead">${
+      activation
+        ? `Mouvements dynamiques pour préparer les zones sollicitées : <b>${esc(sport().label)}</b>.`
+        : `Étirements tenus. Priorités : ${top.map((z) => `<b>${esc(z.label)}</b>`).join(', ')}.`
+    }</p>
     <ol class="plan">
       ${session
-        .map(
-          (ex) => `
+        .map((ex) => {
+          const open = view.open === ex.id;
+          return `
         <li>
-          <div>
-            <p class="ex-name">${esc(ex.name)}</p>
-            <p class="ex-meta">${esc(zoneLabel[ex.zone])} · ${holdLabel(ex)}</p>
-          </div>
-          <a class="video" href="${esc(videoUrl(ex))}" target="_blank" rel="noopener" aria-label="Vidéo : ${esc(ex.name)}">Vidéo</a>
-        </li>`,
-        )
+          <button class="row" data-action="open" data-id="${ex.id}" aria-expanded="${open}">
+            <span>
+              <span class="ex-name">${esc(ex.name)}</span>
+              <span class="ex-meta">${esc(zoneLabel[ex.zone])} · ${holdLabel(ex)}</span>
+            </span>
+            <span class="chev" aria-hidden="true">${open ? '−' : '+'}</span>
+          </button>
+          ${open ? `<div class="details">${demo(ex, 'Chercher une vidéo')}<p>${esc(ex.cues)}</p></div>` : ''}
+        </li>`;
+        })
         .join('')}
     </ol>
     <div class="cta">
@@ -303,11 +335,14 @@ function viewPlayer() {
   const left = leftMs();
   const nextEx = session[step.exIndex + 1];
   const phase =
-    step.type === 'hold' ? 'Tiens la position' : step.side === 'Côté droit' ? 'Change de côté' : 'Installe-toi';
+    step.type === 'hold'
+      ? ex.dyn ? 'En mouvement' : 'Tiens la position'
+      : step.side === 'Côté droit' ? 'Change de côté' : 'Installe-toi';
+  const hasVideo = VIDEOS.has(ex.id);
   const flash = player.flash ? 'enter' : '';
   player.flash = false;
   return `
-  <section class="screen player ${step.type} ${flash}">
+  <section class="screen player ${step.type} ${flash} ${hasVideo ? 'has-video' : ''}">
     <header class="bar">
       <button class="link" data-action="quit">Terminer</button>
       <span class="count">${step.exIndex + 1} / ${session.length}</span>
@@ -315,6 +350,7 @@ function viewPlayer() {
     <p class="eyebrow" aria-live="polite">${phase}${paused ? ' · en pause' : ''}</p>
     <h1>${esc(ex.name)}</h1>
     <p class="side">${esc(step.side ?? zoneLabel[ex.zone])}</p>
+    ${hasVideo ? demo(ex) : ''}
     <div class="dial">
       <svg viewBox="0 0 120 120" aria-hidden="true">
         <circle class="track" cx="60" cy="60" r="54"/>
@@ -325,7 +361,7 @@ function viewPlayer() {
     </div>
     <p class="cues">${esc(ex.cues)}</p>
     <p class="next">
-      <a class="video" href="${esc(videoUrl(ex))}" target="_blank" rel="noopener">Voir en vidéo</a>
+      ${hasVideo ? '' : demo(ex, 'Chercher une vidéo')}
       <span>${nextEx ? `Ensuite : ${esc(nextEx.name)}` : 'Dernier exercice'}</span>
     </p>
     <div class="controls">
@@ -407,7 +443,11 @@ function viewHistory() {
               return `
               <li>
                 <p class="ex-name">${esc(date.format(new Date(h.ts)))} · ${minutes(h.sec ?? 0)}</p>
-                <p class="ex-meta">${zones.map((id) => esc(zoneLabel[id])).join(', ')}</p>
+                <p class="ex-meta">${
+                  h.kind === 'activation'
+                    ? `Activation ${esc(SPORTS.find((s) => s.id === h.sport)?.label ?? '')}`
+                    : 'Quotidienne'
+                } · ${zones.map((id) => esc(zoneLabel[id])).join(', ')}</p>
               </li>`;
             })
             .join('')}</ul>`
@@ -458,15 +498,30 @@ const actions = {
   retest() {
     go({ name: 'test', i: 0, scores: { ...state.scores } });
   },
-  minutes(el) {
-    state.minutes = Number(el.dataset.min);
+  kind(el) {
+    state.kind = el.dataset.value;
     save(state);
     newSession();
-    render();
+    go({ name: 'home' });
+  },
+  sport(el) {
+    state.sport = el.dataset.value;
+    save(state);
+    newSession();
+    go({ name: 'home' });
+  },
+  minutes(el) {
+    state.minutesBy[kind()] = Number(el.dataset.value);
+    save(state);
+    newSession();
+    go({ name: 'home' });
+  },
+  open(el) {
+    go({ name: 'home', open: view.open === el.dataset.id ? null : el.dataset.id });
   },
   shuffle() {
     newSession();
-    render();
+    go({ name: 'home' });
   },
   mod(el) {
     state.mods[el.dataset.zone] = Number(el.dataset.mod);

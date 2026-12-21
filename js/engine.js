@@ -6,8 +6,13 @@ export const WEIGHT_BY_SCORE = [6, 3.5, 2, 1];
 // Manual adjustment: -1 "moins", 0 "auto", 1 "plus".
 export const MOD_FACTOR = { '-1': 0.4, 0: 1, 1: 2 };
 
-export const PREP_SEC = 10; // time to get into position
-export const SWITCH_SEC = 5; // time to change side
+// Time to get into position / to change side. Dynamic moves need less.
+export const prepSeconds = (ex) => (ex.dyn ? 5 : 10);
+export const switchSeconds = (ex) => (ex.dyn ? 3 : 5);
+// Activation: how much a stiff zone is favoured among the zones of the sport.
+const STIFF_BOOST = [1.75, 1.5, 1.25, 1];
+// Zones the sport does not list still get a little time.
+const OTHER_ZONE_WEIGHT = 0.3;
 
 const POS_ORDER = ['debout', 'genoux', 'assis', 'sol'];
 const DAY_MS = 86400000;
@@ -45,7 +50,7 @@ export function holdSeconds(ex) {
 
 /** Full time an exercise takes in a session, transitions included. */
 export function exerciseCost(ex) {
-  return holdSeconds(ex) + PREP_SEC + (ex.sides ? SWITCH_SEC : 0);
+  return holdSeconds(ex) + prepSeconds(ex) + (ex.sides ? switchSeconds(ex) : 0);
 }
 
 export function sessionSeconds(session) {
@@ -70,6 +75,9 @@ export function lastDoneMap(history) {
 
 /**
  * Build a session that fits in `minutes`.
+ * Without `focus`: a daily session of static stretches, driven by the profile.
+ * With `focus` (zone id -> weight for a sport): an activation of dynamic moves
+ * on the zones of that sport, the stiff ones a little more.
  * Time is shared between zones in proportion to their weight, counting what was
  * done over the last 7 days; inside a zone, the exercises done least recently
  * come first; stiff zones do not get the most demanding exercises.
@@ -80,6 +88,7 @@ export function generateSession({
   history = [],
   exercises,
   zones,
+  focus = null,
   rng = Math.random,
   now = Date.now(),
 }) {
@@ -88,7 +97,11 @@ export function generateSession({
   const weight = {};
   const alloc = {};
   for (const z of zones) {
-    weight[z.id] = zoneWeight(profile, z.id);
+    weight[z.id] = focus
+      ? (focus[z.id] > 0 ? focus[z.id] : OTHER_ZONE_WEIGHT) *
+        STIFF_BOOST[scoreOf(profile, z.id)] *
+        (zoneWeight(profile, z.id) / WEIGHT_BY_SCORE[scoreOf(profile, z.id)])
+      : zoneWeight(profile, z.id);
     alloc[z.id] = 0;
   }
   const credit = (ex) => {
@@ -97,9 +110,13 @@ export function generateSession({
       if (Object.hasOwn(alloc, id)) alloc[id] += holdSeconds(ex) / 2;
     }
   };
-  const known = new Map(exercises.filter((ex) => Object.hasOwn(weight, ex.zone)).map((ex) => [ex.id, ex]));
+  const known = new Map(
+    exercises
+      .filter((ex) => Object.hasOwn(weight, ex.zone) && Boolean(ex.dyn) === Boolean(focus))
+      .map((ex) => [ex.id, ex]),
+  );
   for (const h of validHistory(history)) {
-    if (h.ts > now || now - h.ts > BALANCE_WINDOW_MS) continue;
+    if (focus || h.ts > now || now - h.ts > BALANCE_WINDOW_MS) continue;
     for (const id of h.items) {
       if (known.has(id)) credit(known.get(id));
     }
@@ -157,7 +174,7 @@ export function buildSteps(session) {
   session.forEach((ex, exIndex) => {
     const sides = ex.sides ? ['Côté gauche', 'Côté droit'] : [null];
     sides.forEach((side, i) => {
-      steps.push({ type: 'prep', sec: i === 0 ? PREP_SEC : SWITCH_SEC, ex, exIndex, side });
+      steps.push({ type: 'prep', sec: i === 0 ? prepSeconds(ex) : switchSeconds(ex), ex, exIndex, side });
       steps.push({ type: 'hold', sec: ex.sec, ex, exIndex, side, last: i === sides.length - 1 });
     });
   });
