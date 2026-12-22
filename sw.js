@@ -1,5 +1,5 @@
 // Offline support: serve from cache, refresh the cache in the background.
-const CACHE = 'dowog-v6';
+const CACHE = 'dowog-v7';
 const ASSETS = [
   './',
   'styles.css',

@@ -20,6 +20,30 @@ const DAY_MS = 86400000;
 // low-priority zones still come back from time to time.
 const BALANCE_WINDOW_MS = 7 * DAY_MS;
 
+// Protocol, from the dose-response literature on static stretching (see the profile page for sources):
+// flexibility gains level off beyond about 4 min per muscle in one session and 10 min per week,
+// and about 5 min per week is the low end of what works.
+export const SESSION_ZONE_CAP = 240;
+export const WEEKLY_DOSE = { min: 300, max: 600 };
+export const WEEKLY_DAYS_GOAL = 5;
+
+/**
+ * Seconds of held stretching per zone (per side) over the last 7 days.
+ * Dynamic moves are left out: the weekly dose is about static stretching.
+ */
+export function weeklyDose(history, exercises, now = Date.now()) {
+  const byId = new Map(exercises.map((ex) => [ex.id, ex]));
+  const dose = {};
+  for (const h of validHistory(history)) {
+    if (h.ts > now || now - h.ts > BALANCE_WINDOW_MS) continue;
+    for (const id of h.items) {
+      const ex = byId.get(id);
+      if (ex && !ex.dyn) dose[ex.zone] = (dose[ex.zone] ?? 0) + ex.sec;
+    }
+  }
+  return dose;
+}
+
 /** History entries that can be trusted (storage may hold anything). */
 function validHistory(history) {
   return (Array.isArray(history) ? history : []).filter(
@@ -124,11 +148,15 @@ export function generateSession({
   const eligible = [...known.values()].filter((ex) => ex.level <= maxLevel(profile, ex.zone));
 
   const picked = [];
+  const held = {};
   let used = 0;
   for (;;) {
     const remaining = budget - used;
     const candidates = eligible.filter(
-      (ex) => !picked.includes(ex) && exerciseCost(ex) <= remaining,
+      (ex) =>
+        !picked.includes(ex) &&
+        exerciseCost(ex) <= remaining &&
+        (focus || (held[ex.zone] ?? 0) + ex.sec <= SESSION_ZONE_CAP),
     );
     if (!candidates.length) break;
 
@@ -157,6 +185,7 @@ export function generateSession({
     }
 
     picked.push(choice);
+    held[choice.zone] = (held[choice.zone] ?? 0) + choice.sec;
     used += exerciseCost(choice);
     credit(choice);
   }

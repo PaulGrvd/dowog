@@ -30,6 +30,13 @@ sur chaque téléphone (pas de backend, pas de compte).
   le premier côté a été sauté ; l'ordre par position mélange chaise et sol ; fraîcheur plafonnée à 30 jours.
 - Bibliothèque : 75 étirements et 31 mouvements d'activation (`js/data.js`), dont 8 d'ouverture de hanche
   ajoutés le 2026-12-22 (zones adducteurs, fessiers, fléchisseurs de hanche).
+- Protocole fondé sur la littérature (2026-12-22), constantes dans `js/engine.js` : au plus 4 min par zone et
+  par séance (`SESSION_ZONE_CAP`), dose visée de 5 à 10 min par zone sur 7 jours (`WEEKLY_DOSE`), 5 jours
+  actifs par semaine (`WEEKLY_DAYS_GOAL`) ; activation en dynamique uniquement. Sources affichées dans le
+  Profil : ACSM 2011, Thomas 2018, Ingram 2025, Behm 2016, Warneke 2025 (résumés vérifiés, pas les textes
+  complets ; la référence ACSM n'a pas été revérifiée en ligne).
+- Profil : carte des 7 derniers jours, dose hebdomadaire par zone (toucher une zone pour Moins/Auto/Plus),
+  protocole et sources, historique. Ma séance : même carte, choix illustrés par une animation.
 - Hors ligne par service worker (`sw.js`).
 
 ## Commandes

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { ZONES, TESTS, EXERCISES, ACTIVATIONS, ALL_EXERCISES, SPORTS } from '../js/data.js';
 import {
   generateSession,
+  weeklyDose,
+  SESSION_ZONE_CAP,
   sessionSeconds,
   exerciseCost,
   holdSeconds,
@@ -287,4 +289,32 @@ test('motion: every exercise has an animated figure that renders', async () => {
   }
   for (const id of Object.keys(POSES)) assert.ok(ALL_EXERCISES.some((e) => e.id === id), `unknown ${id}`);
   assert.ok(!figureSvg(POSES['hip-lunge'], { animate: false }).includes('<animate'));
+});
+
+test('protocol: no zone is held more than 4 minutes per side in one session', () => {
+  const profile = { scores: { ...allScores(3), hips: 0 }, mods: { hips: 1 } };
+  for (let seed = 1; seed <= 20; seed++) {
+    const held = {};
+    for (const ex of gen(profile, 20, { rng: seeded(seed) })) held[ex.zone] = (held[ex.zone] ?? 0) + ex.sec;
+    assert.ok(Math.max(...Object.values(held)) <= SESSION_ZONE_CAP, `seed ${seed}: ${JSON.stringify(held)}`);
+    assert.ok(held.hips >= 120, `seed ${seed}: the stiff zone still leads`);
+  }
+});
+
+test('protocol: weekly dose counts held stretches of the last 7 days, per zone', () => {
+  const now = Date.UTC(2026, 0, 10);
+  const day = 86400000;
+  const exercises = [
+    { id: 'a', zone: 'hips', sec: 60, sides: true },
+    { id: 'b', zone: 'hips', sec: 45 },
+    { id: 'c', zone: 'neck', sec: 30, dyn: true },
+  ];
+  const history = [
+    { ts: now - day, items: ['a', 'b', 'c', 'unknown'] },
+    { ts: now - 2 * day, items: ['a'] },
+    { ts: now - 8 * day, items: ['a'] },
+    { ts: 'broken' },
+  ];
+  assert.deepEqual(weeklyDose(history, exercises, now), { hips: 165 });
+  assert.deepEqual(weeklyDose(null, exercises, now), {});
 });

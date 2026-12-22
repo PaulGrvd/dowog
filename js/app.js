@@ -2,7 +2,10 @@ import { ZONES, TESTS, ALL_EXERCISES, SPORTS } from './data.js';
 import { VIDEOS } from './videos.js';
 import { POSES } from './poses.js';
 import { figureSvg } from './figure.js';
-import { generateSession, sessionSeconds, exerciseCost, priorities, scoreOf, buildSteps } from './engine.js';
+import {
+  generateSession, sessionSeconds, exerciseCost, priorities, scoreOf, buildSteps,
+  weeklyDose, WEEKLY_DOSE, WEEKLY_DAYS_GOAL,
+} from './engine.js';
 import { load, save, clear, emptyState } from './store.js';
 
 const $app = document.getElementById('app');
@@ -372,14 +375,44 @@ function exRow(ex, open) {
         </li>`;
 }
 
+const DAY = 86400000;
+const dayStart = (ts) => new Date(ts).setHours(0, 0, 0, 0);
+
+/** The last 7 days at a glance: which days had a session, against the weekly goal. */
+function weekCard() {
+  const today = dayStart(Date.now());
+  const letter = new Intl.DateTimeFormat('fr-FR', { weekday: 'narrow' });
+  const recent = state.history.filter((h) => h.ts >= today - 6 * DAY);
+  const active = new Set(recent.map((h) => dayStart(h.ts)));
+  const sec = recent.reduce((sum, h) => sum + (h.sec ?? 0), 0);
+  const days = [6, 5, 4, 3, 2, 1, 0].map((back) => {
+    const d = new Date(today);
+    d.setDate(d.getDate() - back);
+    return `<li class="${active.has(d.getTime()) ? 'on' : ''} ${back === 0 ? 'today' : ''}"><i></i><span>${letter.format(d).toUpperCase()}</span></li>`;
+  });
+  return `
+    <div class="card week">
+      <div class="week-head">
+        <p><b>${active.size}</b><small> / ${WEEKLY_DAYS_GOAL} jours</small></p>
+        <p class="week-meta">${active.size >= WEEKLY_DAYS_GOAL ? 'Objectif atteint' : '7 derniers jours'} · ${sec ? minutes(sec) : '0 min'}</p>
+      </div>
+      <ol class="days" aria-hidden="true">${days.join('')}</ol>
+    </div>`;
+}
+
+const still = (id) => figureSvg(POSES[id], { animate: !stillOnly });
+
 const choices = (action, items, current) => `
     <div class="choices">
       ${items
         .map(
-          ([value, title, sub]) => `
-      <button class="choice ${value === current ? 'on' : ''}" data-action="${action}" data-value="${value}">
-        <span class="choice-title">${esc(title)}</span>
-        ${sub ? `<span class="choice-sub">${esc(sub)}</span>` : ''}
+          ([value, title, sub, pose]) => `
+      <button class="choice ${value === current ? 'on' : ''} ${pose ? 'with-fig' : ''}" data-action="${action}" data-value="${value}">
+        <span class="choice-text">
+          <span class="choice-title">${esc(title)}</span>
+          ${sub ? `<span class="choice-sub">${esc(sub)}</span>` : ''}
+        </span>
+        ${pose ? `<span class="choice-fig" aria-hidden="true">${still(pose)}</span>` : ''}
       </button>`,
         )
         .join('')}
@@ -395,10 +428,11 @@ function viewHome() {
   <section class="screen with-tabs">
     <p class="eyebrow">Salut ${esc(state.name)}</p>
     <h1>Ma séance</h1>
+    ${weekCard()}
     <p class="lead">Quel type de séance ?</p>
     ${choices('kind', [
-      ['activation', 'Activation', 'Avant le sport · mouvements dynamiques'],
-      ['daily', 'Quotidienne', 'Pour la forme générale · étirements tenus'],
+      ['activation', 'Activation', 'Avant le sport · mouvements dynamiques', 'act-leg-swing'],
+      ['daily', 'Quotidienne', 'Pour la forme générale · étirements tenus', 'hip-lunge-reach'],
     ], kind())}
   </section>
   ${tabs('home')}`;
@@ -432,6 +466,11 @@ function viewHome() {
     ${back}
     <p class="eyebrow">${esc(recap)} · ${sessionMinutes()} min</p>
     <h1>Ta séance</h1>
+    <p class="lead">${
+      activation
+        ? 'Du dynamique uniquement : pas d\'étirement tenu avant l\'effort.'
+        : `Va jusqu'à une tension nette, jamais douloureuse. Priorités : ${priorities(state, ZONES).slice(0, 3).map((z) => `<b>${esc(z.label)}</b>`).join(', ')}.`
+    }</p>
     <p class="plan-head"><span>${session.length} exercice${session.length > 1 ? 's' : ''}</span><span>${minutes(total)}</span></p>
     <ol class="plan">${session.map((ex) => exRow(ex, view.open === ex.id)).join('')}</ol>
     <div class="cta">
@@ -536,33 +575,71 @@ function viewDone() {
   </section>`;
 }
 
+const PROTOCOL = [
+  ['Tension nette, jamais de douleur', 'Chaque étirement cumule 45 s à 2 min par côté, à une intensité que tu peux tenir en respirant calmement.', '1'],
+  ['5 à 10 min par zone et par semaine', 'C\'est le volume de la semaine qui fait progresser l\'amplitude, idéalement réparti sur 5 jours. Au-delà de 10 min, le gain plafonne.', '2, 3'],
+  ['4 min par zone au plus dans une séance', 'Passé ce volume, une séance n\'apporte plus de gain : le temps restant va aux autres zones.', '3'],
+  ['Les zones raides d\'abord', 'Moins une zone est souple au départ, plus elle progresse. Tes tests règlent donc la part de chaque zone.', '3'],
+  ['Avant le sport, du dynamique', 'Un étirement tenu 60 s ou plus réduit un peu la force juste après ; les mouvements dynamiques, non.', '4'],
+  ['Ce que l\'étirement ne fait pas', 'Il améliore l\'amplitude. Il ne remplace ni l\'échauffement ni le renforcement, et ne suffit pas à prévenir les blessures.', '5'],
+];
+const SOURCES = [
+  'Garber et al., position de l\'ACSM, Med Sci Sports Exerc, 2011.',
+  'Thomas et al., Int J Sports Med, 2018 (revue : type et durée d\'étirement).',
+  'Ingram et al., Sports Medicine, 2025 (méta-analyse de la dose d\'étirement).',
+  'Behm et al., Appl Physiol Nutr Metab, 2016 (revue : effets immédiats sur la performance).',
+  'Warneke et al., J Sport Health Sci, 2025 (consensus d\'experts).',
+];
+
 function viewProfile() {
+  const dose = weeklyDose(state.history, ALL_EXERCISES);
   return `
   <section class="screen with-tabs">
-    <p class="eyebrow">Profil de ${esc(state.name)}</p>
-    <h1>${view.fresh ? 'Voici ta mobilité' : 'Ta mobilité'}</h1>
-    <p class="lead">Les zones raides prennent plus de place dans tes séances. Utilise Moins ou Plus pour corriger.</p>
+    <p class="eyebrow">Profil</p>
+    <h1>${view.fresh ? 'Voici ta mobilité' : esc(state.name)}</h1>
+    ${view.fresh ? '<button class="btn primary block" data-action="nav" data-to="home">Voir ma première séance</button>' : weekCard()}
+    <h2 class="group">Mobilité et dose de la semaine</h2>
     <ul class="zones">
       ${ZONES.map((z) => {
         const score = scoreOf(state, z.id);
         const mod = state.mods[z.id] ?? 0;
+        const sec = dose[z.id] ?? 0;
+        const open = view.zone === z.id;
         return `
-        <li>
-          <div class="zone-head">
-            <span class="zone-name">${esc(z.label)}</span>
-            <span class="zone-score s${score}">${SCORE_LABEL[score]}</span>
-          </div>
-          <div class="pips s${score}" aria-hidden="true">${[0, 1, 2, 3].map((n) => `<i class="${n <= score ? 'on' : ''}"></i>`).join('')}</div>
-          <div class="seg small" role="group" aria-label="Priorité : ${esc(z.label)}">
-            ${MODS.map(
-              ([value, label]) =>
-                `<button data-action="mod" data-zone="${z.id}" data-mod="${value}" aria-pressed="${value === mod}">${label}</button>`,
-            ).join('')}
-          </div>
+        <li class="s${score}">
+          <button class="zone-row" data-action="zone" data-zone="${z.id}" aria-expanded="${open}">
+            <span class="zone-head">
+              <span class="zone-name">${esc(z.label)}${mod ? `<small>${mod > 0 ? 'Plus' : 'Moins'}</small>` : ''}</span>
+              <span class="zone-score">${SCORE_LABEL[score]}</span>
+            </span>
+            <span class="dose" aria-hidden="true"><i style="width:${Math.min(100, (sec / WEEKLY_DOSE.max) * 100)}%"></i></span>
+            <span class="zone-foot">
+              <span>${sec ? `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, '0')}` : 'Rien cette semaine'}</span>
+              <span>${sec >= WEEKLY_DOSE.max ? 'Dose complète' : sec >= WEEKLY_DOSE.min ? 'Dose utile atteinte' : 'Objectif 5 à 10 min'}</span>
+            </span>
+          </button>
+          ${
+            open
+              ? `<div class="zone-more">
+            <p>Place de cette zone dans tes séances</p>
+            <div class="seg small" role="group" aria-label="Priorité : ${esc(z.label)}">
+              ${MODS.map(
+                ([value, label]) =>
+                  `<button data-action="mod" data-zone="${z.id}" data-mod="${value}" aria-pressed="${value === mod}">${label}</button>`,
+              ).join('')}
+            </div>
+          </div>`
+              : ''
+          }
         </li>`;
       }).join('')}
     </ul>
-    ${view.fresh ? '<button class="btn primary block" data-action="nav" data-to="home">Voir ma première séance</button>' : ''}
+    <p class="hint">La barre montre le temps d'étirement tenu par côté sur 7 jours ; le repère marque 5 min. Touche une zone pour lui donner plus ou moins de place.</p>
+    <h2 class="group">Le protocole</h2>
+    <ol class="card proto">
+      ${PROTOCOL.map(([title, text, refs]) => `<li><p class="ex-name">${esc(title)}</p><p class="ex-meta">${esc(text)} <sup>${refs}</sup></p></li>`).join('')}
+    </ol>
+    <ol class="sources">${SOURCES.map((src) => `<li>${esc(src)}</li>`).join('')}</ol>
     <button class="btn block" data-action="retest">Refaire les tests</button>
     ${historyBlock()}
     <button class="link danger" data-action="reset">Effacer mes données</button>
@@ -682,6 +759,9 @@ const actions = {
     save(state);
     session = null;
     render();
+  },
+  zone(el) {
+    go({ ...view, zone: view.zone === el.dataset.zone ? null : el.dataset.zone });
   },
   reset() {
     if (!window.confirm('Effacer ton profil et ton historique sur cet appareil ?')) return;
