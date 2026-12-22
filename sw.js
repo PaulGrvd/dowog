@@ -1,5 +1,7 @@
-// Offline support: serve from cache, refresh the cache in the background.
-const CACHE = 'dowog-v7';
+// Offline support. The whole app is one versioned set of files: a new version is downloaded
+// completely before it replaces the old one, so files of two versions are never mixed.
+// CACHE is written by `npm run stamp` from the content of ASSETS.
+const CACHE = 'dowog-00edeb1ee3';
 const ASSETS = [
   './',
   'styles.css',
@@ -19,7 +21,8 @@ self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
-      .then((cache) => cache.addAll(ASSETS))
+      // `reload` bypasses the HTTP cache: the set must come from the server as it is now.
+      .then((cache) => cache.addAll(ASSETS.map((url) => new Request(url, { cache: 'reload' }))))
       .then(() => self.skipWaiting()),
   );
 });
@@ -40,19 +43,9 @@ self.addEventListener('fetch', (event) => {
   // Clips are streamed by the browser (range requests): not kept offline.
   if (request.headers.has('range') || url.pathname.includes('/videos/')) return;
   event.respondWith(
-    caches.open(CACHE).then(async (cache) => {
-      const cached = await cache.match(request, { ignoreSearch: true });
-      const fresh = fetch(request)
-        .then((response) => {
-          if (response.ok) cache.put(request, response.clone());
-          return response;
-        })
-        .catch(() => cached);
-      if (cached) {
-        event.waitUntil(fresh);
-        return cached;
-      }
-      return fresh;
-    }),
+    caches
+      .open(CACHE)
+      .then((cache) => cache.match(/\/(index\.html)?$/.test(url.pathname) ? './' : request, { ignoreSearch: true }))
+      .then((cached) => cached ?? fetch(request)),
   );
 });

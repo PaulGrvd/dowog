@@ -1,41 +1,79 @@
 // Profile, priorities and history live on the device only.
 const KEY = 'dowog.v1';
 const MAX_HISTORY = 300;
+const MAX_TESTS = 50;
 
 export const emptyState = () => ({
+  v: 2,
   name: '',
   scores: {}, // zone id -> 0..3
-  mods: {}, // zone id -> -1 | 0 | 1
-  history: [], // { ts, sec, items: [exercise id] }
+  mods: {}, // zone id -> -2 (excluded) | -1 | 0 | 1
+  history: [], // { ts, sec, items: [exercise id], kind, sport }
+  tests: [], // { ts, scores }: every completed assessment, to show progress
+  draft: null, // { i, scores }: assessment in progress
+  live: null, // { ids, i, entryTs, kind, sport, ts }: session in progress
+  banned: [], // exercise ids never to propose
+  voice: true,
+  beeps: true,
   testedAt: null,
   kind: 'daily', // daily | activation
   sport: 'crossfit',
   minutesBy: { daily: 15, activation: 6 },
 });
 
+const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+
+/** Turn anything (old version, hand-edited export, corrupted storage) into a usable state. */
+export function sanitize(raw) {
+  const base = emptyState();
+  const state = { ...base, ...(isObject(raw) ? raw : {}) };
+  state.v = base.v;
+  state.name = typeof state.name === 'string' ? state.name.slice(0, 30) : '';
+  state.history = (Array.isArray(state.history) ? state.history : [])
+    .filter((h) => isObject(h) && Number.isFinite(h.ts) && Array.isArray(h.items))
+    .map((h) => ({ ...h, items: strings(h.items), sec: Number.isFinite(h.sec) ? h.sec : 0 }));
+  for (const key of ['scores', 'mods']) {
+    if (!isObject(state[key])) state[key] = {};
+  }
+  state.tests = (Array.isArray(state.tests) ? state.tests : []).filter(
+    (t) => isObject(t) && Number.isFinite(t.ts) && isObject(t.scores),
+  );
+  // Profiles created before the assessment log existed: keep their only assessment as the first entry.
+  if (!state.tests.length && Number.isFinite(state.testedAt) && Object.keys(state.scores).length) {
+    state.tests = [{ ts: state.testedAt, scores: { ...state.scores } }];
+  }
+  state.draft =
+    isObject(state.draft) && Number.isInteger(state.draft.i) && isObject(state.draft.scores) ? state.draft : null;
+  const live = state.live;
+  state.live =
+    isObject(live) && Array.isArray(live.ids) && live.ids.length && Number.isInteger(live.i) && Number.isFinite(live.ts)
+      ? { ...live, ids: strings(live.ids) }
+      : null;
+  state.banned = strings(state.banned);
+  state.voice = state.voice !== false;
+  state.beeps = state.beeps !== false;
+  if (!isObject(state.minutesBy)) state.minutesBy = base.minutesBy;
+  return state;
+}
+
 export function load() {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) || '{}');
-    const state = { ...emptyState(), ...(raw && typeof raw === 'object' ? raw : {}) };
-    state.history = (Array.isArray(state.history) ? state.history : []).filter(
-      (h) => h && Number.isFinite(h.ts) && Array.isArray(h.items),
-    );
-    for (const key of ['scores', 'mods']) {
-      if (!state[key] || typeof state[key] !== 'object') state[key] = {};
-    }
-    if (!state.minutesBy || typeof state.minutesBy !== 'object') state.minutesBy = emptyState().minutesBy;
-    return state;
+    return sanitize(JSON.parse(localStorage.getItem(KEY) || '{}'));
   } catch {
     return emptyState();
   }
 }
 
+/** Returns false when the device refused to store (full or private mode). */
 export function save(state) {
   state.history = state.history.slice(-MAX_HISTORY);
+  state.tests = state.tests.slice(-MAX_TESTS);
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
+    return true;
   } catch {
-    // Storage full or unavailable: the app keeps working for this visit.
+    return false;
   }
 }
 
@@ -44,5 +82,19 @@ export function clear() {
     localStorage.removeItem(KEY);
   } catch {
     // ignore
+  }
+}
+
+/** Backup file content. */
+export const exportData = (state) => JSON.stringify({ app: 'dowog', exportedAt: Date.now(), state }, null, 2);
+
+/** Read a backup; null when it is not one. */
+export function importData(text) {
+  try {
+    const data = JSON.parse(text);
+    if (!isObject(data) || data.app !== 'dowog' || !isObject(data.state)) return null;
+    return sanitize({ ...data.state, live: null, draft: null });
+  } catch {
+    return null;
   }
 }

@@ -62,13 +62,13 @@ export const TESTS = [
   },
   {
     zone: 'lowback',
-    title: 'Posture de l\'enfant',
-    how: 'À genoux, assieds-toi sur les talons, puis penche-toi en avant, bras allongés devant, front vers le sol.',
+    title: 'Enroulement assis',
+    how: 'Assis sur une chaise, pieds écartés à plat. Laisse le buste s\'enrouler vers l\'avant entre les genoux, bras relâchés vers le sol.',
     levels: [
-      'Mes fesses restent loin des talons et le dos tire fort',
-      'Mes fesses approchent des talons, mais le front ne touche pas le sol',
-      'Fesses sur les talons et front au sol, avec une tension nette',
-      'Position confortable, je pourrais y rester longtemps',
+      'Mes mains s\'arrêtent aux genoux ou aux tibias, le dos tire fort',
+      'Mes doigts arrivent aux chevilles',
+      'Mes doigts touchent le sol',
+      'Mes paumes se posent à plat au sol, sans tension',
     ],
   },
   {
@@ -132,8 +132,8 @@ export const TESTS = [
     how: 'Face à un mur, un pied devant. Fléchis le genou pour toucher le mur sans décoller le talon, puis recule le pied tant que tu y arrives. Note le côté le plus raide.',
     levels: [
       'Orteils à moins de 5 cm du mur (trois doigts)',
-      'Orteils à 5–8 cm du mur (une main à plat)',
-      'Orteils à 8–12 cm du mur (un poing)',
+      'Orteils à 5–9 cm du mur (jusqu\'à la largeur de la main)',
+      'Orteils à 9–12 cm du mur (la main plus deux doigts)',
       'Orteils à plus de 12 cm du mur',
     ],
   },
@@ -291,6 +291,16 @@ export const ACTIVATIONS = [
   A('act-pedal-dog', 'Pédalage en chien tête en bas', 'ankles', 'genoux', false, 30, 'Mains et pieds au sol, hanches hautes. Enfonce un talon puis l\'autre, en rythme.', ['hamstrings']),
   A('act-pogo', 'Petits sauts sur place', 'ankles', 'debout', false, 20, 'Petits rebonds jambes presque tendues, sur l\'avant du pied. Les talons effleurent le sol.'),
 ];
+
+// Squatting deep with flat heels is out of reach for a very stiff zone.
+for (const id of ['act-squat-pry', 'act-squat-open', 'act-cossack']) ACTIVATIONS.find((a) => a.id === id).level = 2;
+
+// What an exercise needs besides the floor.
+export const GEAR = {
+  'neck-flex': 'chaise', 'th-ext-chair': 'chaise', 'gl-fig4-chair': 'chaise', 'sh-chair-prayer': 'chaise',
+  'hip-thomas': 'lit ou banc', 'an-step': 'marche', 'act-pass-through': 'bâton',
+  'sh-pec-wall': 'mur', 'hip-couch': 'mur', 'ad-wall': 'mur', 'an-calf-wall': 'mur', 'an-soleus': 'mur', 'an-knee-wall': 'mur',
+};
 
 export const ALL_EXERCISES = [...EXERCISES, ...ACTIVATIONS];
 

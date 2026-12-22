@@ -4,6 +4,8 @@ import { ZONES, TESTS, EXERCISES, ACTIVATIONS, ALL_EXERCISES, SPORTS } from '../
 import {
   generateSession,
   weeklyDose,
+  focusZones,
+  WEEKLY_DOSE,
   SESSION_ZONE_CAP,
   sessionSeconds,
   exerciseCost,
@@ -109,9 +111,9 @@ test('session: "moins" pushes a zone down, "plus" pulls it up', () => {
 
 test('session: stiff zones never get the most demanding exercises', () => {
   for (let seed = 1; seed <= 20; seed++) {
-    for (const score of [0, 1]) {
+    for (const [score, max] of [[0, 1], [1, 2], [2, 2]]) {
       const s = gen({ scores: allScores(score) }, 30, { rng: seeded(seed) });
-      assert.ok(s.every((e) => e.level <= 2));
+      assert.ok(s.every((e) => e.level <= max), `score ${score}`);
     }
     const mobile = gen({ scores: allScores(3) }, 30, { rng: seeded(seed) });
     assert.ok(mobile.length > 0);
@@ -225,7 +227,7 @@ test('steps: durations match the session cost', () => {
   assert.deepEqual(own.map((st) => st.side), ['Côté gauche', 'Côté gauche', 'Côté droit', 'Côté droit']);
   assert.equal(own[1].last, false);
   assert.equal(own[3].last, true);
-  assert.equal(own.reduce((sum, st) => sum + st.sec, 0), exerciseCost(twoSided));
+  assert.equal(own.reduce((sum, st) => sum + st.sec, 0), exerciseCost(twoSided, s[s.indexOf(twoSided) - 1]));
 });
 
 test('data: every zone has a dynamic move and sports reference known zones', () => {
@@ -316,5 +318,54 @@ test('protocol: weekly dose counts held stretches of the last 7 days, per zone',
     { ts: 'broken' },
   ];
   assert.deepEqual(weeklyDose(history, exercises, now), { hips: 165 });
+  const lizard = [{ id: 'l', zone: 'hips', sec: 60, sides: true, also: ['adductors'] }];
+  assert.deepEqual(weeklyDose([{ ts: now, items: ['l'] }], lizard, now), { hips: 60, adductors: 30 });
   assert.deepEqual(weeklyDose(null, exercises, now), {});
+});
+
+test('protocol: over 4 weeks at 15 min x 5 days, the zones in work reach the useful weekly dose', () => {
+  const day = 86400000;
+  const start = Date.UTC(2026, 0, 5);
+  const profiles = [
+    { scores: { ...allScores(2), hips: 0, hamstrings: 0, shoulders: 1 } },
+    { scores: allScores(0) },
+    { scores: allScores(3) },
+  ];
+  for (const profile of profiles) {
+    const history = [];
+    for (let d = 0; d < 28; d++) {
+      if (d % 7 > 4) continue;
+      const now = start + d * day;
+      const s = gen(profile, 15, { rng: seeded(d + 1), now, history, exercises: EXERCISES });
+      history.push({ ts: now, items: s.map((e) => e.id) });
+    }
+    const dose = weeklyDose(history, EXERCISES, start + 27 * day);
+    const inWork = focusZones(profile, ZONES);
+    assert.equal(inWork.length, 3);
+    for (const id of inWork) assert.ok(dose[id] >= WEEKLY_DOSE.min, `${id}: ${dose[id]} s`);
+    // The stiffest zones are the ones in work, and they get more than any other zone.
+    const others = ZONES.filter((z) => !inWork.includes(z.id)).map((z) => dose[z.id] ?? 0);
+    assert.ok(Math.min(...inWork.map((id) => dose[id])) > Math.max(...others));
+  }
+});
+
+test('session: an excluded zone and banned exercises never appear', () => {
+  const profile = { scores: allScores(1), mods: { hips: -2 } };
+  for (let seed = 1; seed <= 20; seed++) {
+    const daily = gen(profile, 20, { rng: seeded(seed), banned: ['neck-tilt', 'hs-supine'] });
+    assert.ok(daily.every((e) => e.zone !== 'hips' && !e.also.includes('hips')), `seed ${seed}`);
+    assert.ok(daily.every((e) => !['neck-tilt', 'hs-supine'].includes(e.id)));
+    const act = gen(profile, 12, { rng: seeded(seed), focus: SPORTS[0].zones });
+    assert.ok(act.every((e) => e.zone !== 'hips' && !e.also.includes('hips')));
+  }
+  assert.ok(!focusZones(profile, ZONES).includes('hips'));
+});
+
+test('activation ends standing', () => {
+  for (let seed = 1; seed <= 10; seed++) {
+    const act = gen({ scores: allScores(2) }, 12, { rng: seeded(seed), focus: SPORTS[1].zones });
+    const order = ['sol', 'assis', 'genoux', 'debout'];
+    assert.ok(act.every((e, i) => i === 0 || order.indexOf(e.pos) >= order.indexOf(act[i - 1].pos)));
+    assert.equal(act.at(-1).pos, 'debout');
+  }
 });

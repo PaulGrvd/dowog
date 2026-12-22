@@ -1,54 +1,50 @@
 # Dowog — état
 
-PWA d'étirements pour Paul et un ami. Site statique sans build ni dépendance, données en `localStorage`
+PWA de mobilité pour Paul et un ami. Site statique sans build ni dépendance, données en `localStorage`
 sur chaque téléphone (pas de backend, pas de compte).
+En ligne : https://paulgrvd.github.io/dowog/ (GitHub Pages, dépôt public PaulGrvd/dowog, branche `main` ;
+chaque push sur `main` republie). Paul a autorisé Claude à publier ce site (2026-12-21).
 
-## Fait (2026-12-22)
-- Auto-évaluation : 11 tests notés 0 à 3, un par zone ; ajustement manuel Moins / Auto / Plus.
-- Deux types de séance : Quotidienne (étirements tenus, 6/15/20 min, selon les priorités) et Activation
-  (mouvements dynamiques, 3/6/12 min, selon le sport : CrossFit, course, golf, vélo ; `SPORTS` et
-  `ACTIVATIONS` dans `js/data.js`).
-- Animations : les 75 étirements et les 31 mouvements d'activation ont un personnage articulé animé, dessiné
-  en SVG par `js/figure.js` à partir des postures de `js/poses.js`. Étirements : mise en position, tenue,
-  retour. Activation : va-et-vient (`loop`) ou enchaînement de positions (`seq`). Léger, hors ligne.
-- Vidéos : l'app lit `videos/<id exercice>.mp4` (5 s, muet, en boucle) quand le fichier existe, sinon lien de
-  recherche YouTube. Après ajout de clips : `npm run videos` (régénère `js/videos.js`). Les clips ne sont
-  pas gardés hors ligne. Aucun clip : un clip, s'il existe, passe avant l'animation.
-- Génération de séance quotidienne pondérée par les priorités, équilibrée sur 7 jours glissants
-  (les zones peu prioritaires reviennent de temps en temps), rotation selon l'historique, exercices de
-  niveau 3 réservés aux zones notées 2 ou 3 (`js/engine.js`, testé par `npm test`).
-- Lecteur minuté : préparation, tenue, changement de côté, vibration, flash visuel, écran maintenu allumé ;
-  bip à chacune des 5 dernières secondes d'un mouvement (3 pendant la préparation), chrono qui passe en
-  orange ; gros chrono lisible de loin, barre de séance, pause sans redémarrer l'animation, fenêtre
-  intégrée pour arrêter ; pause automatique quand on quitte l'app ; chaque exercice terminé est
-  enregistré aussitôt.
-- Interface refaite pour la salle (2026-12-22) : vignettes dans la liste, onglets à icônes, transitions.
-- Trois pages : Exercices (tous, par zone, étirements ou activation), Ma séance (parcours en étapes :
-  type, sport si activation, durée, puis la séance et « Commencer »), Profil (mobilité, réglages et
-  historique des 10 dernières séances).
-- Revue et QA indépendantes passées ; constats mineurs laissés : un exercice à deux côtés compte même si
-  le premier côté a été sauté ; l'ordre par position mélange chaise et sol ; fraîcheur plafonnée à 30 jours.
-- Bibliothèque : 75 étirements et 31 mouvements d'activation (`js/data.js`), dont 8 d'ouverture de hanche
-  ajoutés le 2026-12-22 (zones adducteurs, fessiers, fléchisseurs de hanche).
-- Protocole fondé sur la littérature (2026-12-22), constantes dans `js/engine.js` : au plus 4 min par zone et
-  par séance (`SESSION_ZONE_CAP`), dose visée de 5 à 10 min par zone sur 7 jours (`WEEKLY_DOSE`), 5 jours
-  actifs par semaine (`WEEKLY_DAYS_GOAL`) ; activation en dynamique uniquement. Sources affichées dans le
-  Profil : ACSM 2011, Thomas 2018, Ingram 2025, Behm 2016, Warneke 2025 (résumés vérifiés, pas les textes
-  complets ; la référence ACSM n'a pas été revérifiée en ligne).
-- Profil : carte des 7 derniers jours, dose hebdomadaire par zone (toucher une zone pour Moins/Auto/Plus),
-  protocole et sources, historique. Ma séance : même carte, choix illustrés par une animation.
-- Hors ligne par service worker (`sw.js`).
+## Fait (au 2026-12-22)
+- Trois pages : Exercices (bibliothèque par zone), Ma séance (type, sport si activation, durée, séance,
+  lecteur), Profil (zones en travail, entretien, réglages, protocole, historique).
+- Bibliothèque : 75 étirements et 31 mouvements d'activation (`js/data.js`), chacun avec un personnage animé
+  (`js/figure.js`, postures dans `js/poses.js`). Matériel indiqué (`GEAR`).
+- Moteur (`js/engine.js`, tout en secondes tenues par côté) :
+  - 3 zones « en travail » (les plus prioritaires) reçoivent l'essentiel du temps pour atteindre 5 à 10 min
+    par semaine ; une zone à 10 min laisse sa place ; au plus 4 min par zone et par séance.
+  - Niveaux : zone très raide = niveau 1 seulement, raide ou correcte = jusqu'au 2, souple = jusqu'au 3.
+  - Zone exclue (douleur) : aucun exercice qui la touche. Exercices écartés par l'utilisateur (`banned`).
+  - Activation : dynamique uniquement, ordonnée pour finir debout.
+  - Préparation : 15 s au changement de position, 10 s sinon, 8 s pour changer de côté.
+- Lecteur : gros chrono, bips sur les 5 dernières secondes, voix (nom, côté, changement de côté), +15 s,
+  passer l'exercice, figure figée pendant la tenue et retournée pour le second côté, reprise d'une séance
+  interrompue (rechargement, app fermée), geste retour géré dans l'app, tient sans défiler sur petit écran.
+- Mesure : chaque passage de tests est gardé (`state.tests`), progression par zone, rappel après 4 semaines,
+  tests illustrés et repris là où on s'est arrêté.
+- Données : export / import en fichier, partage de la semaine, demande de stockage persistant.
+- Protocole affiché avec son niveau de preuve (Établi, Probable, Choix de Dowog, Non couvert). Sources :
+  ACSM 2011 (citée de mémoire), Thomas 2018, Ingram 2025, Behm 2016, Warneke 2025, lues sur résumés.
+- Hors ligne : `sw.js` sert un jeu de fichiers versionné d'un bloc ; l'app se recharge seule sur une nouvelle
+  version, hors séance et hors tests.
 
 ## Commandes
-- `npm test` : tests du moteur.
+- `npm test` : tests du moteur, du stockage et de la version publiée.
+- `npm run stamp` : à lancer avant chaque publication (calcule le nom du cache dans `sw.js` ; le test
+  « release » échoue si on l'oublie). Tout nouveau fichier `js/` doit être ajouté à `ASSETS` dans `sw.js`.
 - `npm run serve` : serveur local sur http://localhost:8080 (à arrêter après usage).
-- `npm run icons` : régénère les icônes.
-- `npm run videos` : met à jour la liste des clips présents dans `videos/`.
+- `npm run icons`, `npm run videos` : icônes, liste des clips de `videos/` (aucun clip aujourd'hui).
 
-## Prochaines actions
-- En ligne : https://paulgrvd.github.io/dowog/ (GitHub Pages, dépôt public PaulGrvd/dowog, branche `main` ;
-  chaque push sur `main` republie). Paul a autorisé Claude à publier ce site (2026-12-21).
-- Clips vidéo IA abandonnés pour l'instant (Higgsfield : offre payante requise, 5 à 35 crédits par clip).
-- Tester sur iPhone et Android réels (son, vibration, écran allumé, installation).
-- À chaque mise en ligne d'une nouvelle version, incrémenter `CACHE` dans `sw.js`.
-- Pas encore de `.envrc`.
+## Reste à faire (audit du 2026-12-22)
+- Jamais testé sur un vrai téléphone : son et voix en mode silencieux sur iPhone, écran maintenu allumé en
+  app installée, geste retour Android, installation.
+- Figures encore peu lisibles ou fausses : poignets (fléchisseurs / extenseurs), mollet / soléaire, rotations
+  (cou, buste), vues de dessus, flexions avant (buste sur les jambes), pigeon, héros, passages au bâton.
+- Tests : toujours une autoévaluation à 4 niveaux (pas de mesure en cm, pas de gauche / droite séparés) ; il
+  manque la rotation de hanche et l'épaule bras levé.
+- Contenu : zones discutables (sphinx et cobra en « bas du dos », orteils retournés en « mollets »), trous
+  (grand dorsal, rotation interne de hanche, TFL), pas de renforcement en amplitude ni de contracter-relâcher.
+- Produit : pas de programme sur plusieurs semaines, pas de ressenti en fin de séance, rien de partagé entre
+  les deux utilisateurs au-delà du message « Partager ma semaine ».
+- Technique : pas de CI (un push publie même si les tests échouent), rendu par remplacement complet du DOM,
+  pas de `.envrc`.

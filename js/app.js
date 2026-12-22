@@ -1,12 +1,12 @@
-import { ZONES, TESTS, ALL_EXERCISES, SPORTS } from './data.js';
+import { ZONES, TESTS, ALL_EXERCISES, SPORTS, GEAR } from './data.js';
 import { VIDEOS } from './videos.js';
 import { POSES } from './poses.js';
 import { figureSvg } from './figure.js';
 import {
-  generateSession, sessionSeconds, exerciseCost, priorities, scoreOf, buildSteps,
+  generateSession, sessionSeconds, exerciseCost, scoreOf, buildSteps, maxLevel, focusZones,
   weeklyDose, WEEKLY_DOSE, WEEKLY_DAYS_GOAL,
 } from './engine.js';
-import { load, save, clear, emptyState } from './store.js';
+import { load, save, clear, emptyState, exportData, importData } from './store.js';
 
 const $app = document.getElementById('app');
 const zoneLabel = Object.fromEntries(ZONES.map((z) => [z.id, z.label]));
@@ -16,7 +16,16 @@ const KINDS = {
   activation: { label: 'Activation', durations: [3, 6, 12] },
 };
 const SCORE_LABEL = ['Très raide', 'Raide', 'Correct', 'Souple'];
-const MODS = [[-1, 'Moins'], [0, 'Auto'], [1, 'Plus']];
+const MODS = [[-2, 'Exclure'], [-1, 'Moins'], [0, 'Auto'], [1, 'Plus']];
+const DAY = 86400000;
+const RETEST_AFTER = 28 * DAY;
+const LIVE_MAX_AGE = 6 * 3600000;
+// Figure shown with each mobility test, when an existing pose matches it.
+const TEST_POSE = {
+  neck: 'neck-rot', shoulders: 'sh-triceps', thoracic: 'th-twist-seated', wrists: 'act-wrist-rocks',
+  hips: 'hip-lunge', glutes: 'gl-fig4-chair', hamstrings: 'lb-ragdoll', quads: 'qd-prone',
+  adductors: 'ad-butterfly', ankles: 'an-knee-wall',
+};
 const ICONS = {
   prev: '<path d="M15 5l-7 7 7 7"/>',
   next: '<path d="M9 5l7 7-7 7"/>',
@@ -27,16 +36,17 @@ const ICONS = {
   library: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   home: '<circle cx="12" cy="13.5" r="7"/><path d="M12 9.5v4l2.5 2M9.5 3h5"/>',
   profile: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-3.6 4-5.2 7.5-5.2s6.3 1.6 7.5 5.2"/>',
-  history: '<path d="M5 20v-8M12 20V4M19 20v-5"/>',
   check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
 };
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 let state = load();
-let view = state.testedAt ? { name: 'home' } : { name: 'welcome' };
+let view = state.testedAt ? { name: 'home', step: 'kind' } : { name: 'welcome' };
+let homeView = { name: 'home', step: 'kind' };
 let session = null;
 let player = null;
 let shownView = null;
+let notice = null;
 
 // ---------- helpers ----------
 
@@ -44,10 +54,15 @@ const esc = (s) =>
   String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 
 const clock = (sec) => `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`;
-const minutes = (sec) => `${Math.max(1, Math.round(sec / 60))} min`;
+function minutes(sec) {
+  const m = Math.max(1, Math.round(sec / 60));
+  return m >= 120 ? `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')}` : `${m} min`;
+}
+const doseText = (sec) => `${Math.floor(sec / 60)} min ${String(Math.round(sec % 60)).padStart(2, '0')}`;
 const holdLabel = (ex) => (ex.sides ? `2 × ${ex.sec} s` : `${ex.sec} s`);
-const videoUrl = (ex) =>
-  ex.video || `https://www.youtube.com/results?search_query=${encodeURIComponent(`${ex.name} étirement`)}`;
+const metaLine = (ex) => `${zoneLabel[ex.zone]} · ${holdLabel(ex)}${GEAR[ex.id] ? ` · ${GEAR[ex.id]}` : ''}`;
+const dayStart = (ts) => new Date(ts).setHours(0, 0, 0, 0);
+const shortDate = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
 
 const kind = () => (state.kind in KINDS ? state.kind : 'daily');
 const sport = () => SPORTS.find((s) => s.id === state.sport) ?? SPORTS[0];
@@ -56,6 +71,7 @@ function sessionMinutes() {
   const m = state.minutesBy[kind()];
   return durations.includes(m) ? m : durations[1];
 }
+const recap = () => (kind() === 'activation' ? `Activation · ${sport().label}` : 'Quotidienne');
 
 function newSession() {
   session = generateSession({
@@ -65,32 +81,92 @@ function newSession() {
     exercises: ALL_EXERCISES,
     zones: ZONES,
     focus: kind() === 'activation' ? sport().zones : null,
+    banned: state.banned,
   });
 }
 
+/** Other exercises that could take the place of one in the session. */
+function alternatives(ex) {
+  return ALL_EXERCISES.filter(
+    (e) =>
+      e.zone === ex.zone &&
+      Boolean(e.dyn) === Boolean(ex.dyn) &&
+      e.level <= maxLevel(state, e.zone) &&
+      !state.banned.includes(e.id) &&
+      !session.includes(e),
+  );
+}
+
 const stillOnly = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
+const figures = new Map();
+/** Figure markup, built once per exercise and mode. */
+function figure(id, animate) {
+  const key = `${id}|${animate}`;
+  if (!figures.has(key)) figures.set(key, figureSvg(POSES[id], { animate }));
+  return figures.get(key);
+}
 
-/** Small still figure for the session list. */
+/** Small still figure for lists. */
 const thumb = (ex) =>
-  `<span class="thumb" aria-hidden="true">${Object.hasOwn(POSES, ex.id) ? figureSvg(POSES[ex.id], { animate: false }) : ''}</span>`;
+  `<span class="thumb" aria-hidden="true">${Object.hasOwn(POSES, ex.id) ? figure(ex.id, false) : ''}</span>`;
 
-/** A clip when there is one, else the animated figure, else a link to a video search. */
-function demo(ex, label) {
+/** A clip when there is one, else the figure: animated, or still in the final position. */
+function demo(ex, { still = false, flip = false } = {}) {
   if (VIDEOS.has(ex.id)) {
     return `<video class="demo" src="videos/${ex.id}.mp4" autoplay loop muted playsinline preload="auto" aria-label="Démonstration : ${esc(ex.name)}"></video>`;
   }
-  if (Object.hasOwn(POSES, ex.id)) {
-    return `<div class="demo motion">${figureSvg(POSES[ex.id], { animate: !stillOnly })}</div>`;
+  if (!Object.hasOwn(POSES, ex.id)) return '';
+  return `<div class="demo motion ${flip ? 'flip' : ''}">${figure(ex.id, !still && !stillOnly)}</div>`;
+}
+
+// ---------- navigation ----------
+
+// One spare history entry lets the phone's back gesture be handled inside the app.
+let armed = false;
+function arm() {
+  if (armed) return;
+  try {
+    window.history.pushState({ dowog: true }, '');
+    armed = true;
+  } catch {
+    // history unavailable: the back gesture simply leaves
   }
-  return `<a class="video" href="${esc(videoUrl(ex))}" target="_blank" rel="noopener">${label}</a>`;
 }
 
 function go(next) {
   view = next;
+  if (next.name === 'home') homeView = next;
+  arm();
   render();
 }
 
-// ---------- sound, vibration, screen ----------
+/** What the back gesture does on the current screen; false lets it leave the app. */
+function back() {
+  if (view.name === 'player') {
+    actions[player.asking ? 'quit-cancel' : 'quit']();
+    return true;
+  }
+  if (view.name === 'test') {
+    actions['test-back']();
+    return true;
+  }
+  if (view.name === 'home' && (view.step ?? 'kind') !== 'kind') {
+    actions['home-back']();
+    return true;
+  }
+  if (['library', 'profile', 'done'].includes(view.name)) {
+    go({ name: 'home', step: 'kind' });
+    return true;
+  }
+  return false;
+}
+
+window.addEventListener('popstate', () => {
+  armed = false;
+  if (back()) arm();
+});
+
+// ---------- sound, voice, vibration, screen ----------
 
 let audio = null;
 let wake = null;
@@ -106,20 +182,39 @@ function unlockAudio() {
 }
 
 function beep(freq, dur = 0.12) {
-  if (!audio) return;
+  if (!audio || !state.beeps) return;
   try {
-    if (audio.state !== 'running') audio.resume()?.catch?.(() => {});
+    if (audio.state !== 'running') {
+      // A beep scheduled on a suspended context would play late, with the others: skip it.
+      audio.resume()?.catch?.(() => {});
+      return;
+    }
     const t = audio.currentTime;
     const osc = audio.createOscillator();
     const gain = audio.createGain();
     osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.5, t);
+    gain.gain.setValueAtTime(0.0001, t);
+    gain.gain.exponentialRampToValueAtTime(0.5, t + 0.012);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(gain).connect(audio.destination);
     osc.start(t);
-    osc.stop(t + dur);
+    osc.stop(t + dur + 0.02);
   } catch {
     // sound is a bonus
+  }
+}
+
+/** Spoken cue: the screen is often out of sight during a stretch. */
+function say(text) {
+  if (!state.voice || !('speechSynthesis' in window)) return;
+  try {
+    window.speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    u.lang = 'fr-FR';
+    u.rate = 1.05;
+    window.speechSynthesis.speak(u);
+  } catch {
+    // voice is a bonus
   }
 }
 
@@ -138,7 +233,7 @@ function letSleep() {
   wake = null;
 }
 
-// Leaving the app (video link, lock screen, other app) pauses the session.
+// Leaving the app (lock screen, other app) pauses the session.
 document.addEventListener('visibilitychange', () => {
   if (!player) return;
   if (document.visibilityState === 'hidden') {
@@ -151,25 +246,72 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- player ----------
 
-function startPlayer() {
-  if (!session?.length) return;
-  const steps = buildSteps(session);
+/** Remember the session in progress: it survives a reload or the phone closing the app. */
+function saveLive() {
+  state.live = {
+    ids: session.map((ex) => ex.id),
+    i: player.i,
+    entryTs: player.entry?.ts ?? null,
+    kind: kind(),
+    sport: sport().id,
+    ts: Date.now(),
+  };
+  save(state);
+}
+
+function liveSession() {
+  const live = state.live;
+  if (!live || Date.now() - live.ts > LIVE_MAX_AGE || !live.ids.every((id) => exById[id])) return null;
+  return live;
+}
+
+function openPlayer(steps, i, paused) {
   player = {
     steps,
-    i: 0,
-    endsAt: Date.now() + steps[0].sec * 1000,
-    pausedLeft: null,
+    i,
+    endsAt: Date.now() + steps[i].sec * 1000,
+    pausedLeft: paused ? steps[i].sec * 1000 : null,
     done: new Set(),
     lastBeep: null,
+    startedAt: Date.now(),
     timer: setInterval(tick, 200),
   };
   unlockAudio();
   keepAwake();
+}
+
+function startPlayer() {
+  if (!session?.length) return;
+  openPlayer(buildSteps(session), 0, false);
+  saveLive();
+  announce();
+  go({ name: 'player' });
+}
+
+function resumeLive() {
+  const live = liveSession();
+  if (!live) return;
+  state.kind = live.kind;
+  state.sport = live.sport;
+  session = live.ids.map((id) => exById[id]);
+  const steps = buildSteps(session);
+  // Back to the start of the exercise that was under way.
+  const at = Math.min(Math.max(live.i, 0), steps.length - 1);
+  openPlayer(steps, steps.findIndex((st) => st.exIndex === steps[at].exIndex), true);
+  player.entry = state.history.find((h) => h.ts === live.entryTs) ?? null;
+  for (const id of player.entry?.items ?? []) player.done.add(id);
   go({ name: 'player' });
 }
 
 function leftMs() {
   return player.pausedLeft ?? player.endsAt - Date.now();
+}
+
+/** Say what comes now: the exercise and its side when getting ready, nothing during the hold (beeps). */
+function announce() {
+  const step = player.steps[player.i];
+  if (step.type !== 'prep') return;
+  say(step.side === 'Côté droit' ? 'Change de côté' : `${step.ex.name}${step.side ? `. ${step.side}` : ''}`);
 }
 
 function setStep(i) {
@@ -179,10 +321,12 @@ function setStep(i) {
   player.pausedLeft = paused ? player.steps[i].sec * 1000 : null;
   player.lastBeep = null;
   player.flash = true;
+  saveLive();
+  if (!paused) announce();
   render();
 }
 
-/** Save a finished exercise right away: the session survives a reload or a closed app. */
+/** Save a finished exercise right away. */
 function record(ex) {
   if (player.done.has(ex.id)) return;
   player.done.add(ex.id);
@@ -192,7 +336,7 @@ function record(ex) {
     state.history.push(player.entry);
   }
   player.entry.items.push(ex.id);
-  player.entry.sec += exerciseCost(ex);
+  player.entry.sec += exerciseCost(ex, session[session.indexOf(ex) - 1]);
   save(state);
 }
 
@@ -259,6 +403,7 @@ function setPaused(paused) {
   if (paused === (player.pausedLeft !== null)) return;
   if (paused) {
     player.pausedLeft = Math.max(0, player.endsAt - Date.now());
+    window.speechSynthesis?.cancel();
   } else {
     unlockAudio();
     player.endsAt = Date.now() + player.pausedLeft;
@@ -303,12 +448,16 @@ function finish() {
   const count = player.done.size;
   const sec = player.entry?.sec ?? 0;
   const total = session.length;
+  if (count) say('Séance terminée');
   player = null;
   session = null;
+  state.live = null;
+  save(state);
+  homeView = { name: 'home', step: 'kind' };
   go({ name: 'done', count, total, sec });
 }
 
-// ---------- views ----------
+// ---------- shared blocks ----------
 
 function tabs(active) {
   const items = [['library', 'Exercices'], ['home', 'Ma séance'], ['profile', 'Profil']];
@@ -320,24 +469,87 @@ function tabs(active) {
     .join('')}</nav>`;
 }
 
+/** The last 7 days at a glance: which days had a session, against the habit goal. */
+function weekCard() {
+  const today = new Date(dayStart(Date.now()));
+  const letter = new Intl.DateTimeFormat('fr-FR', { weekday: 'narrow' });
+  const dates = [6, 5, 4, 3, 2, 1, 0].map((n) => new Date(today.getFullYear(), today.getMonth(), today.getDate() - n));
+  const recent = state.history.filter((h) => h.ts >= dates[0].getTime());
+  const active = new Set(recent.map((h) => dayStart(h.ts)));
+  const sec = recent.reduce((sum, h) => sum + (h.sec ?? 0), 0);
+  return `
+    <div class="card week">
+      <div class="week-head">
+        <p><b>${active.size}</b><small> / ${WEEKLY_DAYS_GOAL} jours actifs</small></p>
+        <p class="week-meta">${active.size >= WEEKLY_DAYS_GOAL ? 'Objectif atteint' : '7 derniers jours'} · ${sec ? minutes(sec) : '0 min'}</p>
+      </div>
+      <ol class="days" aria-hidden="true">${dates
+        .map(
+          (d, i) =>
+            `<li class="${active.has(d.getTime()) ? 'on' : ''} ${i === 6 ? 'today' : ''}"><i></i><span>${letter.format(d).toUpperCase()}</span></li>`,
+        )
+        .join('')}</ol>
+    </div>`;
+}
+
+const retestDue = () => Number.isFinite(state.testedAt) && state.testedAt > 1 && Date.now() - state.testedAt > RETEST_AFTER;
+
+/** One exercise line, expandable to its demonstration and cues. */
+function exRow(ex, open, extra = '') {
+  return `
+        <li>
+          <button class="row" data-action="open" data-id="${ex.id}" aria-expanded="${open}">
+            ${thumb(ex)}
+            <span class="row-text">
+              <span class="ex-name">${esc(ex.name)}</span>
+              <span class="ex-meta">${esc(metaLine(ex))}</span>
+            </span>
+            <span class="chev">${icon('chev')}</span>
+          </button>
+          ${open ? `<div class="details">${demo(ex)}<p>${esc(ex.cues)}</p>${extra}</div>` : ''}
+        </li>`;
+}
+
+const choices = (action, items, current) => `
+    <div class="choices">
+      ${items
+        .map(
+          ([value, title, sub, pose]) => `
+      <button class="choice ${value === current ? 'on' : ''} ${pose ? 'with-fig' : ''}" data-action="${action}" data-value="${value}">
+        <span class="choice-text">
+          <span class="choice-title">${esc(title)}</span>
+          ${sub ? `<span class="choice-sub">${esc(sub)}</span>` : ''}
+        </span>
+        ${pose ? `<span class="choice-fig" aria-hidden="true">${figure(pose, !stillOnly)}</span>` : ''}
+      </button>`,
+        )
+        .join('')}
+    </div>`;
+
+const banner = () => (notice ? `<p class="notice" role="status">${esc(notice)}</p>` : '');
+
+// ---------- views ----------
+
 function viewWelcome() {
   return `
   <section class="screen center">
     <div class="mark" aria-hidden="true"></div>
     <h1 class="brand">Dowog</h1>
-    <p class="lead">Des séances d'étirements construites sur tes raideurs, pas sur celles des autres.</p>
+    <p class="lead">Des séances de mobilité construites sur tes raideurs, pas sur celles des autres.</p>
+    <div class="demo motion welcome-fig" aria-hidden="true">${figure('hip-lunge-reach', !stillOnly)}</div>
     <form data-form="welcome" class="stack">
       <label for="name">Ton prénom</label>
       <input id="name" name="name" autocomplete="given-name" maxlength="30" required value="${esc(state.name)}">
-      <button class="btn primary">Évaluer ma mobilité</button>
+      <button class="btn primary">${state.draft ? 'Reprendre les tests' : 'Évaluer ma mobilité'}</button>
     </form>
-    <p class="hint">11 tests, environ 5 minutes. Rien ne doit faire mal : arrête-toi à la première tension franche.</p>
+    <p class="hint">11 tests, 5 à 10 minutes, avec une chaise et un mur à portée. Rien ne doit faire mal : arrête-toi à la première tension franche.</p>
   </section>`;
 }
 
 function viewTest() {
   const t = TESTS[view.i];
   const chosen = view.scores[t.zone];
+  const pose = TEST_POSE[t.zone];
   return `
   <section class="screen">
     <header class="bar">
@@ -347,6 +559,7 @@ function viewTest() {
     <div class="progress" aria-hidden="true"><i style="width:${((view.i + 1) / TESTS.length) * 100}%"></i></div>
     <p class="eyebrow">${esc(zoneLabel[t.zone])}</p>
     <h1>${esc(t.title)}</h1>
+    ${pose ? `<div class="demo motion test-fig" aria-hidden="true">${figure(pose, !stillOnly)}</div>` : ''}
     <p class="lead">${esc(t.how)}</p>
     <div class="options">
       ${t.levels
@@ -359,80 +572,36 @@ function viewTest() {
   </section>`;
 }
 
-/** One exercise line, expandable to its demonstration and cues. */
-function exRow(ex, open) {
-  return `
-        <li>
-          <button class="row" data-action="open" data-id="${ex.id}" aria-expanded="${open}">
-            ${thumb(ex)}
-            <span class="row-text">
-              <span class="ex-name">${esc(ex.name)}</span>
-              <span class="ex-meta">${esc(zoneLabel[ex.zone])} · ${holdLabel(ex)}</span>
-            </span>
-            <span class="chev">${icon('chev')}</span>
-          </button>
-          ${open ? `<div class="details">${demo(ex, 'Chercher une vidéo')}<p>${esc(ex.cues)}</p></div>` : ''}
-        </li>`;
-}
-
-const DAY = 86400000;
-const dayStart = (ts) => new Date(ts).setHours(0, 0, 0, 0);
-
-/** The last 7 days at a glance: which days had a session, against the weekly goal. */
-function weekCard() {
-  const today = dayStart(Date.now());
-  const letter = new Intl.DateTimeFormat('fr-FR', { weekday: 'narrow' });
-  const recent = state.history.filter((h) => h.ts >= today - 6 * DAY);
-  const active = new Set(recent.map((h) => dayStart(h.ts)));
-  const sec = recent.reduce((sum, h) => sum + (h.sec ?? 0), 0);
-  const days = [6, 5, 4, 3, 2, 1, 0].map((back) => {
-    const d = new Date(today);
-    d.setDate(d.getDate() - back);
-    return `<li class="${active.has(d.getTime()) ? 'on' : ''} ${back === 0 ? 'today' : ''}"><i></i><span>${letter.format(d).toUpperCase()}</span></li>`;
-  });
-  return `
-    <div class="card week">
-      <div class="week-head">
-        <p><b>${active.size}</b><small> / ${WEEKLY_DAYS_GOAL} jours</small></p>
-        <p class="week-meta">${active.size >= WEEKLY_DAYS_GOAL ? 'Objectif atteint' : '7 derniers jours'} · ${sec ? minutes(sec) : '0 min'}</p>
-      </div>
-      <ol class="days" aria-hidden="true">${days.join('')}</ol>
-    </div>`;
-}
-
-const still = (id) => figureSvg(POSES[id], { animate: !stillOnly });
-
-const choices = (action, items, current) => `
-    <div class="choices">
-      ${items
-        .map(
-          ([value, title, sub, pose]) => `
-      <button class="choice ${value === current ? 'on' : ''} ${pose ? 'with-fig' : ''}" data-action="${action}" data-value="${value}">
-        <span class="choice-text">
-          <span class="choice-title">${esc(title)}</span>
-          ${sub ? `<span class="choice-sub">${esc(sub)}</span>` : ''}
-        </span>
-        ${pose ? `<span class="choice-fig" aria-hidden="true">${still(pose)}</span>` : ''}
-      </button>`,
-        )
-        .join('')}
-    </div>`;
-
 /** "Ma séance": type, then sport (activation only), then duration, then the session itself. */
 function viewHome() {
   const step = view.step ?? 'kind';
   const activation = kind() === 'activation';
-  const back = '<header class="bar"><button class="link" data-action="home-back">← Retour</button></header>';
+  const backBar = '<header class="bar"><button class="link" data-action="home-back">← Retour</button></header>';
   if (step === 'kind') {
+    const live = liveSession();
+    const last = state.history.at(-1);
     return `
   <section class="screen with-tabs">
     <p class="eyebrow">Salut ${esc(state.name)}</p>
     <h1>Ma séance</h1>
-    ${weekCard()}
-    <p class="lead">Quel type de séance ?</p>
+    ${
+      live
+        ? `<div class="card resume">
+      <p class="ex-name">Séance en cours</p>
+      <p class="ex-meta">${live.kind === 'activation' ? 'Activation' : 'Quotidienne'} · ${live.ids.length} exercices, interrompue</p>
+      <div class="pair">
+        <button class="btn" data-action="live-drop">Abandonner</button>
+        <button class="btn primary" data-action="live-resume">${icon('play')}Reprendre</button>
+      </div>
+    </div>`
+        : weekCard()
+    }
+    ${retestDue() ? '<button class="card nudge" data-action="retest"><span class="ex-name">4 semaines sont passées</span><span class="ex-meta">Refais les tests pour mesurer tes progrès et recaler tes séances →</span></button>' : ''}
+    ${last && !live ? `<button class="btn primary block" data-action="again">${icon('play')}${esc(recap())} · ${sessionMinutes()} min</button>` : ''}
+    <p class="lead">${last && !live ? 'Ou choisis un autre type de séance :' : 'Quel type de séance ?'}</p>
     ${choices('kind', [
       ['activation', 'Activation', 'Avant le sport · mouvements dynamiques', 'act-leg-swing'],
-      ['daily', 'Quotidienne', 'Pour la forme générale · étirements tenus', 'hip-lunge-reach'],
+      ['daily', 'Quotidienne', 'Hors effort · étirements tenus', 'hip-lunge-reach'],
     ], kind())}
   </section>
   ${tabs('home')}`;
@@ -440,20 +609,19 @@ function viewHome() {
   if (step === 'sport') {
     return `
   <section class="screen with-tabs">
-    ${back}
+    ${backBar}
     <p class="eyebrow">Activation</p>
     <h1>Quel sport ?</h1>
     ${choices('sport', SPORTS.map((s) => [s.id, s.label]), sport().id)}
   </section>
   ${tabs('home')}`;
   }
-  const recap = activation ? `Activation · ${sport().label}` : 'Quotidienne';
   if (step === 'minutes') {
     const names = ['Express', 'Standard', 'Complète'];
     return `
   <section class="screen with-tabs">
-    ${back}
-    <p class="eyebrow">${esc(recap)}</p>
+    ${backBar}
+    <p class="eyebrow">${esc(recap())}</p>
     <h1>Combien de temps ?</h1>
     ${choices('minutes', KINDS[kind()].durations.map((m, i) => [m, `${m} min`, names[i]]), sessionMinutes())}
   </section>
@@ -461,21 +629,34 @@ function viewHome() {
   }
   if (!session) newSession();
   const total = sessionSeconds(session);
+  const inWork = focusZones(state, ZONES).map((id) => `<b>${esc(zoneLabel[id])}</b>`).join(', ');
   return `
   <section class="screen with-tabs with-cta">
-    ${back}
-    <p class="eyebrow">${esc(recap)} · ${sessionMinutes()} min</p>
-    <h1>Ta séance</h1>
+    ${backBar}
+    <p class="eyebrow">${esc(recap())} · ${sessionMinutes()} min</p>
+    <h1>Ma séance</h1>
     <p class="lead">${
       activation
-        ? 'Du dynamique uniquement : pas d\'étirement tenu avant l\'effort.'
-        : `Va jusqu'à une tension nette, jamais douloureuse. Priorités : ${priorities(state, ZONES).slice(0, 3).map((z) => `<b>${esc(z.label)}</b>`).join(', ')}.`
+        ? 'Du dynamique uniquement, pour finir debout et prêt.'
+        : `Tension nette, jamais de douleur. Zones en travail : ${inWork}.`
     }</p>
+    ${activation ? '' : '<p class="hint">Tenues longues : à faire après l\'effort ou à un autre moment, pas juste avant une séance de force ou de vitesse.</p>'}
     <p class="plan-head"><span>${session.length} exercice${session.length > 1 ? 's' : ''}</span><span>${minutes(total)}</span></p>
-    <ol class="plan">${session.map((ex) => exRow(ex, view.open === ex.id)).join('')}</ol>
+    <ol class="plan">${session
+      .map((ex) =>
+        exRow(
+          ex,
+          view.open === ex.id,
+          `<div class="pair">
+            <button class="btn small" data-action="swap" data-id="${ex.id}" ${alternatives(ex).length ? '' : 'disabled'}>Remplacer</button>
+            <button class="btn small" data-action="ban" data-id="${ex.id}">Ne plus proposer</button>
+          </div>`,
+        ),
+      )
+      .join('')}</ol>
     <div class="cta">
       <button class="btn square" data-action="shuffle" aria-label="Proposer une autre séance">${icon('shuffle')}</button>
-      <button class="btn primary" data-action="start">${icon('play')}Commencer la séance</button>
+      <button class="btn primary" data-action="start">${icon('play')}Commencer</button>
     </div>
   </section>
   ${tabs('home')}`;
@@ -515,23 +696,27 @@ function viewPlayer() {
   return `
   <section class="screen player ${step.type} ${flash} ${paused ? 'paused' : ''} ${ending(step, left) ? 'ending' : ''}">
     <header class="bar">
-      <button class="link" data-action="quit">Terminer</button>
+      <button class="link" data-action="quit">Arrêter</button>
       <div class="segs" aria-hidden="true">${session
         .map((_, n) => `<i class="${n < step.exIndex ? 'done' : n === step.exIndex ? 'now' : ''}"></i>`)
         .join('')}</div>
       <span class="count">${step.exIndex + 1}/${session.length}</span>
     </header>
     <div class="stage">
-      ${demo(ex, 'Voir une vidéo')}
-      <p class="eyebrow" id="phase" aria-live="polite">${phaseLabel(step, paused)}</p>
+      ${demo(ex, { still: step.type === 'hold' && !ex.dyn, flip: step.side === 'Côté droit' })}
+      <p class="eyebrow" id="phase">${phaseLabel(step, paused)}</p>
       <h1>${esc(ex.name)}</h1>
-      <p class="side">${esc(step.side ?? zoneLabel[ex.zone])}</p>
+      <p class="side">${step.side ? `${esc(step.side)} <small>· le côté qui travaille</small>` : esc(zoneLabel[ex.zone])}</p>
     </div>
     <div class="timer">
-      <span id="clock" class="clock">${clockText(left)}</span>
+      <span id="clock" class="clock" role="timer">${clockText(left)}</span>
       <div class="meter"><i id="meter" style="transform:scaleX(${elapsed(step, left)})"></i></div>
     </div>
     <p class="cues">${esc(ex.cues)}</p>
+    <div class="extras">
+      <button class="chip" data-action="more">+15 s</button>
+      <button class="chip" data-action="skip">Passer l'exercice</button>
+    </div>
     <p class="next">${nextEx ? `Ensuite · ${esc(nextEx.name)}` : 'Dernier exercice'}</p>
     <div class="controls">
       <button class="btn square" data-action="prev" aria-label="Étape précédente" ${player.i === 0 ? 'disabled' : ''}>${icon('prev')}</button>
@@ -545,7 +730,7 @@ function viewPlayer() {
           <h2 id="sheet-title">Arrêter la séance ?</h2>
           <p>Les exercices terminés sont déjà enregistrés.</p>
           <button class="btn primary block" data-action="quit-cancel">Continuer la séance</button>
-          <button class="btn block" data-action="quit-confirm">Terminer maintenant</button>
+          <button class="btn block" data-action="quit-confirm">Arrêter maintenant</button>
         </div>
       </div>`
         : ''
@@ -555,8 +740,8 @@ function viewPlayer() {
 
 function viewDone() {
   const none = view.count === 0;
-  const weekAgo = Date.now() - 7 * 86400000;
-  const week = state.history.filter((h) => h.ts >= weekAgo).length;
+  const weekAgo = dayStart(Date.now()) - 6 * DAY;
+  const days = new Set(state.history.filter((h) => h.ts >= weekAgo).map((h) => dayStart(h.ts))).size;
   return `
   <section class="screen center done">
     <div class="badge ${none ? 'off' : ''}" aria-hidden="true">${icon(none ? 'pause' : 'check')}</div>
@@ -566,8 +751,8 @@ function viewDone() {
         ? '<p class="lead">Aucun exercice terminé, rien n\'a été enregistré.</p>'
         : `<dl class="stats">
       <div><dt>Exercices</dt><dd>${view.count}<small>/${view.total}</small></dd></div>
-      <div><dt>Durée</dt><dd>${minutes(view.sec)}</dd></div>
-      <div><dt>Sur 7 jours</dt><dd>${week}</dd></div>
+      <div><dt>Durée prévue</dt><dd>${minutes(view.sec)}</dd></div>
+      <div><dt>Jours actifs</dt><dd>${days}<small>/${WEEKLY_DAYS_GOAL}</small></dd></div>
     </dl>
     <p class="lead">La prochaine séance en tiendra compte pour varier.</p>`
     }
@@ -575,53 +760,65 @@ function viewDone() {
   </section>`;
 }
 
+// Level of evidence of each rule, said plainly.
 const PROTOCOL = [
-  ['Tension nette, jamais de douleur', 'Chaque étirement cumule 45 s à 2 min par côté, à une intensité que tu peux tenir en respirant calmement.', '1'],
-  ['5 à 10 min par zone et par semaine', 'C\'est le volume de la semaine qui fait progresser l\'amplitude, idéalement réparti sur 5 jours. Au-delà de 10 min, le gain plafonne.', '2, 3'],
-  ['4 min par zone au plus dans une séance', 'Passé ce volume, une séance n\'apporte plus de gain : le temps restant va aux autres zones.', '3'],
-  ['Les zones raides d\'abord', 'Moins une zone est souple au départ, plus elle progresse. Tes tests règlent donc la part de chaque zone.', '3'],
-  ['Avant le sport, du dynamique', 'Un étirement tenu 60 s ou plus réduit un peu la force juste après ; les mouvements dynamiques, non.', '4'],
-  ['Ce que l\'étirement ne fait pas', 'Il améliore l\'amplitude. Il ne remplace ni l\'échauffement ni le renforcement, et ne suffit pas à prévenir les blessures.', '5'],
+  ['Établi', 'L\'étirement tenu augmente l\'amplitude', 'Toutes les revues convergent. Il ne remplace ni l\'échauffement ni le renforcement, n\'améliore pas la posture et ne suffit pas à prévenir les blessures.', '3, 5'],
+  ['Établi', 'C\'est le volume de la semaine qui compte', 'Les gains augmentent jusqu\'à environ 10 min par muscle et par semaine, puis plafonnent. La fréquence et l\'intensité pèsent peu.', '3'],
+  ['Probable', 'Environ 5 min par semaine, un minimum utile', 'Une revue plus ancienne situe le seuil autour de 5 min par semaine, en étirement tenu plutôt que balistique.', '2'],
+  ['Établi', 'Les zones raides progressent le plus', 'Moins l\'amplitude de départ est grande, plus le gain est fort.', '3'],
+  ['Établi', 'Pas de tenue longue juste avant l\'effort', 'Tenir 60 s ou plus par muscle réduit un peu la force et la vitesse juste après ; le dynamique, non. D\'où la séance Activation.', '4'],
+  ['Établi', 'Tension nette, jamais de douleur', 'Recommandation de l\'ACSM : aller jusqu\'à une sensation de tension ou de léger inconfort.', '1'],
+  ['Choix de Dowog', '3 zones en travail, les autres en entretien', 'Pour que la dose de 5 à 10 min soit atteignable avec 15 min, 4 à 5 fois par semaine.', ''],
+  ['Choix de Dowog', 'Tests, pondérations, 4 min par zone et par séance, 4 jours visés', 'Ces réglages ne viennent d\'aucune étude. L\'autotest à 4 niveaux classe tes zones ; il ne mesure pas une amplitude.', ''],
+  ['Non couvert', 'Ce que Dowog ne fait pas encore', 'Le renforcement en amplitude complète et le contracter-relâcher améliorent aussi l\'amplitude, et aident à la garder.', ''],
 ];
 const SOURCES = [
-  'Garber et al., position de l\'ACSM, Med Sci Sports Exerc, 2011.',
+  'Garber et al., position de l\'ACSM, Med Sci Sports Exerc, 2011 (citée de mémoire).',
   'Thomas et al., Int J Sports Med, 2018 (revue : type et durée d\'étirement).',
   'Ingram et al., Sports Medicine, 2025 (méta-analyse de la dose d\'étirement).',
   'Behm et al., Appl Physiol Nutr Metab, 2016 (revue : effets immédiats sur la performance).',
   'Warneke et al., J Sport Health Sci, 2025 (consensus d\'experts).',
 ];
 
-function viewProfile() {
-  const dose = weeklyDose(state.history, ALL_EXERCISES);
+/** Change of a zone's score between the first and the latest assessment. */
+function progress(zoneId) {
+  if (state.tests.length < 2) return '';
+  const first = state.tests[0];
+  const diff = scoreOf(state, zoneId) - scoreOf(first, zoneId);
+  if (!diff) return `Inchangé depuis le ${shortDate.format(new Date(first.ts))}`;
+  return `${diff > 0 ? '+' : '−'}${Math.abs(diff)} niveau${Math.abs(diff) > 1 ? 'x' : ''} depuis le ${shortDate.format(new Date(first.ts))}`;
+}
+
+function zoneRow(z, dose, inWork) {
+  const score = scoreOf(state, z.id);
+  const mod = state.mods[z.id] ?? 0;
+  const sec = dose[z.id] ?? 0;
+  const open = view.zone === z.id;
+  const excluded = mod === -2;
+  const level = sec >= WEEKLY_DOSE.max ? 'full' : sec >= WEEKLY_DOSE.min ? 'ok' : 'low';
+  const tag = excluded ? 'Exclue' : mod > 0 ? 'Plus' : mod === -1 ? 'Moins' : '';
   return `
-  <section class="screen with-tabs">
-    <p class="eyebrow">Profil</p>
-    <h1>${view.fresh ? 'Voici ta mobilité' : esc(state.name)}</h1>
-    ${view.fresh ? '<button class="btn primary block" data-action="nav" data-to="home">Voir ma première séance</button>' : weekCard()}
-    <h2 class="group">Mobilité et dose de la semaine</h2>
-    <ul class="zones">
-      ${ZONES.map((z) => {
-        const score = scoreOf(state, z.id);
-        const mod = state.mods[z.id] ?? 0;
-        const sec = dose[z.id] ?? 0;
-        const open = view.zone === z.id;
-        return `
-        <li class="s${score}">
+        <li class="s${score} ${excluded ? 'excluded' : ''}">
           <button class="zone-row" data-action="zone" data-zone="${z.id}" aria-expanded="${open}">
             <span class="zone-head">
-              <span class="zone-name">${esc(z.label)}${mod ? `<small>${mod > 0 ? 'Plus' : 'Moins'}</small>` : ''}</span>
+              <span class="zone-name">${esc(z.label)}${tag ? `<small>${tag}</small>` : ''}</span>
               <span class="zone-score">${SCORE_LABEL[score]}</span>
             </span>
-            <span class="dose" aria-hidden="true"><i style="width:${Math.min(100, (sec / WEEKLY_DOSE.max) * 100)}%"></i></span>
+            ${
+              inWork
+                ? `<span class="dose ${level}" aria-hidden="true"><i style="width:${Math.min(100, (sec / WEEKLY_DOSE.max) * 100)}%"></i></span>
             <span class="zone-foot">
-              <span>${sec ? `${Math.floor(sec / 60)} min ${String(sec % 60).padStart(2, '0')}` : 'Rien cette semaine'}</span>
-              <span>${sec >= WEEKLY_DOSE.max ? 'Dose complète' : sec >= WEEKLY_DOSE.min ? 'Dose utile atteinte' : 'Objectif 5 à 10 min'}</span>
-            </span>
+              <span>${sec ? doseText(sec) : 'Rien sur 7 jours'}</span>
+              <span>${level === 'full' ? 'Dose complète' : level === 'ok' ? 'Dose utile atteinte' : 'Objectif 5 à 10 min'}</span>
+            </span>`
+                : `<span class="zone-foot"><span>${excluded ? 'Jamais proposée' : sec ? `${doseText(sec)} sur 7 jours` : 'Rien sur 7 jours'}</span><span>${excluded ? '' : 'Entretien'}</span></span>`
+            }
           </button>
           ${
             open
               ? `<div class="zone-more">
-            <p>Place de cette zone dans tes séances</p>
+            ${progress(z.id) ? `<p>${progress(z.id)}</p>` : ''}
+            <p>Place de cette zone dans tes séances (Exclure : douleur ou blessure)</p>
             <div class="seg small" role="group" aria-label="Priorité : ${esc(z.label)}">
               ${MODS.map(
                 ([value, label]) =>
@@ -632,63 +829,100 @@ function viewProfile() {
               : ''
           }
         </li>`;
-      }).join('')}
-    </ul>
-    <p class="hint">La barre montre le temps d'étirement tenu par côté sur 7 jours ; le repère marque 5 min. Touche une zone pour lui donner plus ou moins de place.</p>
-    <h2 class="group">Le protocole</h2>
-    <ol class="card proto">
-      ${PROTOCOL.map(([title, text, refs]) => `<li><p class="ex-name">${esc(title)}</p><p class="ex-meta">${esc(text)} <sup>${refs}</sup></p></li>`).join('')}
-    </ol>
-    <ol class="sources">${SOURCES.map((src) => `<li>${esc(src)}</li>`).join('')}</ol>
-    <button class="btn block" data-action="retest">Refaire les tests</button>
-    ${historyBlock()}
-    <button class="link danger" data-action="reset">Effacer mes données</button>
-  </section>
-  ${tabs('profile')}`;
 }
 
-function historyBlock() {
-  const list = [...state.history].reverse();
-  const weekAgo = Date.now() - 7 * 86400000;
-  const week = list.filter((h) => h.ts >= weekAgo).length;
-  const totalSec = list.reduce((sum, h) => sum + (h.sec ?? 0), 0);
+const toggle = (key, label, hint) => `
+      <li>
+        <button class="setting" data-action="toggle" data-key="${key}" role="switch" aria-checked="${state[key]}">
+          <span><span class="ex-name">${label}</span><span class="ex-meta">${hint}</span></span>
+          <span class="switch" aria-hidden="true"></span>
+        </button>
+      </li>`;
+
+function viewProfile() {
+  const dose = weeklyDose(state.history, ALL_EXERCISES);
+  const inWork = focusZones(state, ZONES);
+  const zone = (id) => ZONES.find((z) => z.id === id);
+  const others = ZONES.filter((z) => !inWork.includes(z.id));
+  const list = [...state.history].reverse().slice(0, 8);
   const date = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
+  const section = (id, title, body) => `
+    <button class="fold" data-action="fold" data-id="${id}" aria-expanded="${view.fold === id}"><span>${title}</span><span class="chev">${icon('chev')}</span></button>
+    ${view.fold === id ? `<div class="fold-body">${body}</div>` : ''}`;
   return `
-    <h2 class="group">Mes séances</h2>
-    <dl class="stats">
-      <div><dt>Séances</dt><dd>${list.length}</dd></div>
-      <div><dt>Sur 7 jours</dt><dd>${week}</dd></div>
-      <div><dt>Temps total</dt><dd>${list.length ? minutes(totalSec) : '0 min'}</dd></div>
-    </dl>
+  <section class="screen with-tabs">
+    <p class="eyebrow">Profil</p>
+    <h1>${view.fresh ? 'Voici ta mobilité' : esc(state.name)}</h1>
+    ${banner()}
     ${
+      view.fresh
+        ? `<p class="lead">Tes 3 zones en travail : ${inWork.map((id) => `<b>${esc(zoneLabel[id])}</b>`).join(', ')}. Elles prendront l'essentiel de tes séances.</p>
+    <button class="btn primary block" data-action="nav" data-to="home">Voir ma première séance</button>`
+        : weekCard()
+    }
+    ${retestDue() ? '<button class="card nudge" data-action="retest"><span class="ex-name">4 semaines sont passées</span><span class="ex-meta">Refais les tests pour mesurer tes progrès →</span></button>' : ''}
+    <h2 class="group">Zones en travail</h2>
+    <ul class="zones">${inWork.map((id) => zoneRow(zone(id), dose, true)).join('')}</ul>
+    <p class="hint">Barre : temps d'étirement tenu par côté sur 7 jours, repère à 5 min, pleine à 10 min.</p>
+    <h2 class="group">En entretien</h2>
+    <ul class="zones">${others.map((z) => zoneRow(z, dose, false)).join('')}</ul>
+    <button class="btn block" data-action="retest">Refaire les tests${state.tests.length ? ` · dernier le ${shortDate.format(new Date(state.tests.at(-1).ts))}` : ''}</button>
+    ${section(
+      'settings',
+      'Réglages et sauvegarde',
+      `<ul class="card settings">
+        ${toggle('voice', 'Voix', 'Annonce l\'exercice et le changement de côté')}
+        ${toggle('beeps', 'Bips', 'Décompte des 5 dernières secondes')}
+      </ul>
+      <p class="hint">Sur iPhone, le mode silencieux peut couper les bips et la voix : vérifie le bouton latéral.</p>
+      <div class="pair">
+        <button class="btn small" data-action="export">Exporter mes données</button>
+        <label class="btn small">Importer<input type="file" accept="application/json,.json" data-input="import" hidden></label>
+      </div>
+      <button class="btn small block" data-action="share">Partager ma semaine</button>
+      ${state.banned.length ? `<button class="btn small block" data-action="unban">Rétablir ${state.banned.length} exercice${state.banned.length > 1 ? 's' : ''} écarté${state.banned.length > 1 ? 's' : ''}</button>` : ''}
+      <p class="hint">Tes données restent sur ce téléphone. Exporte-les avant d'en changer ou de supprimer l'app.</p>
+      <button class="link danger" data-action="reset">Effacer mes données</button>`,
+    )}
+    ${section(
+      'proto',
+      'Le protocole et ses sources',
+      `<ol class="card proto">
+        ${PROTOCOL.map(([level, title, text, refs]) => `<li><p class="level">${level}</p><p class="ex-name">${esc(title)}</p><p class="ex-meta">${esc(text)}${refs ? ` <sup>${refs}</sup>` : ''}</p></li>`).join('')}
+      </ol>
+      <ol class="sources">${SOURCES.map((src) => `<li>${esc(src)}</li>`).join('')}</ol>
+      <p class="hint">Études lues sur leurs résumés, pas sur les textes complets.</p>`,
+    )}
+    ${section(
+      'history',
+      `Mes séances · ${state.history.length}`,
       list.length
         ? `<ul class="log">${list
-            .slice(0, 10)
             .map((h) => {
-              const zones = [...new Set((h.items ?? []).map((id) => exById[id]?.zone).filter(Boolean))];
+              const zones = [...new Set(h.items.map((id) => exById[id]?.zone).filter(Boolean))];
               return `
-              <li>
-                <p class="ex-name">${esc(date.format(new Date(h.ts)))} · ${minutes(h.sec ?? 0)}</p>
-                <p class="ex-meta">${
-                  h.kind === 'activation'
-                    ? `Activation ${esc(SPORTS.find((s) => s.id === h.sport)?.label ?? '')}`
-                    : 'Quotidienne'
-                } · ${zones.map((id) => esc(zoneLabel[id])).join(', ')}</p>
-              </li>`;
+          <li>
+            <p class="ex-name">${esc(date.format(new Date(h.ts)))} · ${minutes(h.sec ?? 0)}</p>
+            <p class="ex-meta">${
+              h.kind === 'activation' ? `Activation ${esc(SPORTS.find((s) => s.id === h.sport)?.label ?? '')}` : 'Quotidienne'
+            } · ${zones.map((id) => esc(zoneLabel[id])).join(', ')}</p>
+          </li>`;
             })
             .join('')}</ul>`
-        : ''
-    }`;
+        : '<p class="hint">Aucune séance pour l\'instant.</p>',
+    )}
+  </section>
+  ${tabs('profile')}`;
 }
 
 const VIEWS = {
   welcome: viewWelcome,
   test: viewTest,
   home: viewHome,
+  library: viewLibrary,
   player: viewPlayer,
   done: viewDone,
   profile: viewProfile,
-  library: viewLibrary,
 };
 
 function render() {
@@ -704,39 +938,58 @@ function render() {
 
 // ---------- actions ----------
 
+function persist() {
+  if (!save(state)) notice = 'Enregistrement impossible sur ce téléphone (stockage plein ou navigation privée).';
+}
+
 const actions = {
   nav(el) {
-    go({ name: el.dataset.to });
+    notice = null;
+    const to = el.dataset.to;
+    if (to !== 'home') return go({ name: to });
+    // Coming back to the tab keeps the step, as long as its session is still there.
+    go(homeView.step === 'ready' && !session ? { name: 'home', step: 'kind' } : homeView);
   },
   'test-answer'(el) {
     view.scores[TESTS[view.i].zone] = Number(el.dataset.score);
-    if (view.i + 1 < TESTS.length) return go({ ...view, i: view.i + 1 });
+    if (view.i + 1 < TESTS.length) {
+      state.draft = { i: view.i + 1, scores: view.scores };
+      persist();
+      return go({ ...view, i: view.i + 1 });
+    }
     state.scores = view.scores;
     state.testedAt = Date.now();
-    save(state);
+    state.tests.push({ ts: state.testedAt, scores: { ...view.scores } });
+    state.draft = null;
+    persist();
     session = null;
     go({ name: 'profile', fresh: true });
   },
   'test-back'() {
     if (view.i > 0) return go({ ...view, i: view.i - 1 });
-    go({ name: state.testedAt ? 'profile' : 'welcome' });
+    go(state.testedAt ? { name: 'profile' } : { name: 'welcome' });
   },
   retest() {
-    go({ name: 'test', i: 0, scores: { ...state.scores } });
+    const draft = state.draft;
+    go({ name: 'test', i: draft ? Math.min(draft.i, TESTS.length - 1) : 0, scores: { ...state.scores, ...(draft?.scores ?? {}) } });
   },
   kind(el) {
     state.kind = el.dataset.value;
-    save(state);
+    persist();
     go({ name: 'home', step: kind() === 'activation' ? 'sport' : 'minutes' });
   },
   sport(el) {
     state.sport = el.dataset.value;
-    save(state);
+    persist();
     go({ name: 'home', step: 'minutes' });
   },
   minutes(el) {
     state.minutesBy[kind()] = Number(el.dataset.value);
-    save(state);
+    persist();
+    newSession();
+    go({ name: 'home', step: 'ready' });
+  },
+  again() {
     newSession();
     go({ name: 'home', step: 'ready' });
   },
@@ -754,21 +1007,84 @@ const actions = {
     newSession();
     go({ name: 'home', step: 'ready' });
   },
+  swap(el) {
+    const ex = exById[el.dataset.id];
+    const pool = alternatives(ex);
+    if (!pool.length) return;
+    const other = pool[Math.floor(Math.random() * pool.length)];
+    session[session.indexOf(ex)] = other;
+    go({ ...view, open: other.id });
+  },
+  ban(el) {
+    const ex = exById[el.dataset.id];
+    const pool = alternatives(ex);
+    if (!state.banned.includes(ex.id)) state.banned.push(ex.id);
+    persist();
+    if (pool.length) session[session.indexOf(ex)] = pool[Math.floor(Math.random() * pool.length)];
+    else session = session.filter((e) => e !== ex);
+    if (!session.length) newSession();
+    go({ ...view, open: null });
+  },
+  unban() {
+    state.banned = [];
+    persist();
+    session = null;
+    render();
+  },
   mod(el) {
     state.mods[el.dataset.zone] = Number(el.dataset.mod);
-    save(state);
+    persist();
     session = null;
     render();
   },
   zone(el) {
     go({ ...view, zone: view.zone === el.dataset.zone ? null : el.dataset.zone });
   },
+  fold(el) {
+    go({ ...view, fold: view.fold === el.dataset.id ? null : el.dataset.id });
+  },
+  toggle(el) {
+    state[el.dataset.key] = !state[el.dataset.key];
+    persist();
+    if (el.dataset.key === 'voice' && state.voice) say('Voix activée');
+    render();
+  },
+  export() {
+    const url = URL.createObjectURL(new Blob([exportData(state)], { type: 'application/json' }));
+    const a = Object.assign(document.createElement('a'), { href: url, download: `dowog-${new Date().toISOString().slice(0, 10)}.json` });
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 5000);
+  },
+  async share() {
+    const today = dayStart(Date.now());
+    const recent = state.history.filter((h) => h.ts >= today - 6 * DAY);
+    const days = new Set(recent.map((h) => dayStart(h.ts))).size;
+    const sec = recent.reduce((sum, h) => sum + (h.sec ?? 0), 0);
+    const text = `Dowog · ${state.name} : ${days} jour${days > 1 ? 's' : ''} actif${days > 1 ? 's' : ''} sur 7, ${sec ? minutes(sec) : '0 min'} de mobilité. À toi !`;
+    try {
+      if (navigator.share) await navigator.share({ text });
+      else {
+        await navigator.clipboard.writeText(text);
+        notice = 'Résumé copié : colle-le dans un message.';
+        render();
+      }
+    } catch {
+      // sharing cancelled
+    }
+  },
   reset() {
     if (!window.confirm('Effacer ton profil et ton historique sur cet appareil ?')) return;
     clear();
     state = emptyState();
     session = null;
+    homeView = { name: 'home', step: 'kind' };
     go({ name: 'welcome' });
+  },
+  'live-resume': resumeLive,
+  'live-drop'() {
+    state.live = null;
+    persist();
+    render();
   },
   start: startPlayer,
   pause: togglePause,
@@ -777,6 +1093,20 @@ const actions = {
   },
   next() {
     advance(true);
+  },
+  more() {
+    const step = player.steps[player.i];
+    step.sec += 15;
+    if (player.pausedLeft === null) player.endsAt += 15000;
+    else player.pausedLeft += 15000;
+    player.lastBeep = null;
+    paintClock(leftMs());
+  },
+  skip() {
+    const { exIndex } = player.steps[player.i];
+    const next = player.steps.findIndex((st) => st.exIndex > exIndex);
+    if (next === -1) return finish();
+    setStep(next);
   },
   quit() {
     player.resumeAfter = player.pausedLeft === null;
@@ -797,7 +1127,26 @@ const actions = {
 
 $app.addEventListener('click', (event) => {
   const el = event.target.closest('[data-action]');
-  if (el && !el.disabled) actions[el.dataset.action]?.(el);
+  if (!el || el.disabled) return;
+  // A second tap on "Commencer" lands on the player's buttons, which appear at the same place.
+  if (view.name === 'player' && Date.now() - player.startedAt < 450) return;
+  actions[el.dataset.action]?.(el);
+});
+
+$app.addEventListener('change', async (event) => {
+  if (event.target.dataset?.input !== 'import') return;
+  const file = event.target.files?.[0];
+  if (!file) return;
+  const imported = importData(await file.text());
+  if (!imported) {
+    notice = 'Ce fichier n\'est pas une sauvegarde Dowog.';
+  } else if (window.confirm('Remplacer les données de ce téléphone par celles du fichier ?')) {
+    state = imported;
+    session = null;
+    persist();
+    notice = 'Données importées.';
+  }
+  render();
 });
 
 $app.addEventListener('submit', (event) => {
@@ -805,12 +1154,29 @@ $app.addEventListener('submit', (event) => {
   const name = new FormData(event.target).get('name')?.toString().trim();
   if (!name) return;
   state.name = name;
-  save(state);
-  go({ name: 'test', i: 0, scores: {} });
+  persist();
+  actions.retest();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape' && player?.asking) actions['quit-cancel']();
 });
 
 if ('serviceWorker' in navigator) {
+  const hadController = Boolean(navigator.serviceWorker.controller);
   navigator.serviceWorker.register('sw.js').catch(() => {});
+  // A new version has taken over: load it, but never in the middle of a session or of the tests.
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return;
+    const reload = () => {
+      if (['player', 'test', 'welcome'].includes(view.name)) return setTimeout(reload, 15000);
+      window.location.reload();
+    };
+    reload();
+  });
 }
+
+// Ask the browser not to evict the data when storage runs low.
+navigator.storage?.persist?.().catch?.(() => {});
 
 render();

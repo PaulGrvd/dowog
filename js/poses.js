@@ -112,7 +112,7 @@ const STRETCHES = {
   'an-calf-wall': { x: 64, wall: 96, s: 75, h: 80, aR: [10, 10, 90], lR: [305, 262, 0], lL: [240, 240, 0], hl: ['shL'], from: { s: 86, h: 88, lR: [285, 265, 0], lL: [262, 262, 0] } },
   'an-soleus': { x: 64, wall: 96, s: 75, h: 80, aR: [10, 10, 90], lR: [303, 262, 0], lL: [255, 232, 0], hl: ['shL'], from: { lR: [305, 262, 0], lL: [240, 240, 0] } },
   'an-step': { ...stand, x: 66, y: 40.5, step: [68, 112, 4], wall: 108, aR: [335, 5, 90], lR: [270, 270, 25], hl: ['shR'], from: { y: 38, lR: [270, 270, 0] } },
-  'an-knee-wall': { x: 76, s: 90, aR: [300, 340], lL: [262, 180, 180], lR: [355, 245, 0], hl: ['shR', 'ankleR'], from: { x: 70, lR: [5, 270, 0] } },
+  'an-knee-wall': { x: 76, wall: 104, s: 90, aR: [300, 340], lL: [262, 180, 180], lR: [355, 245, 0], hl: ['shR', 'ankleR'], from: { x: 70, lR: [5, 270, 0] } },
   'an-squat': { x: 76, s: 66, h: 80, aR: [318, 62], lR: [28, 252, 0], hl: ['shR', 'ankleR'], from: { s: 90, h: 90, aR: [268, 272], lR: [270, 270, 0] } },
   'an-downdog': { x: 66, s: 320, h: 320, aR: [320, 320], lR: [254, 246, 340], lL: [264, 234, 325], hl: ['shR', 'shL'], loop: true, dur: 3, from: { lR: [264, 234, 325], lL: [254, 246, 340] } },
   'an-toes': { ...heels, lR: [345, 176, 270], hl: ['ankleR', 'ftR'], from: { lR: [298, 178, 270] } },
