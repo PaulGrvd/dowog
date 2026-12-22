@@ -17,6 +17,8 @@ const supine = { x: 80, s: 180, h: 180, aR: [5, 0], lR: [0, 0, 80] };
 const prone = { x: 78, s: 0, h: 0, aR: [185, 180], lR: [180, 180, 180] };
 const lunge = { x: 76, s: 90, aR: [262, 300], lR: [20, 270, 0], lL: [217, 180, 180] };
 
+const deepSquat = { v: 'f', x: 80, s: 90, aR: [300, 170, 90, 0.8], aL: [240, 10, 90, 0.8], lR: [20, 275, 300, 0.75, 0.9], lL: [160, 265, 240, 0.75, 0.9] };
+
 const STRETCHES = {
   // ---------- Cou ----------
   'neck-tilt': { ...standF, h: 58, aR: [82, 168], hl: ['neck'], from: { h: 90, aR: [288, 274] } },
@@ -101,6 +103,10 @@ const STRETCHES = {
   'ad-cossack': { v: 'f', x: 88, s: 90, aR: [300, 250], aL: [240, 290], lR: [350, 262, 290], lL: [215, 215, 100], hl: ['thL'], from: { x: 80, lR: [300, 300, 330], lL: [240, 240, 210] } },
   'ad-straddle': { v: 'f', x: 80, s: 90, ts: 0.5, aR: [262, 275], aL: [278, 265], lR: [356, 356, 60], hl: ['thR', 'thL'], from: { ts: 1, aR: [285, 280], aL: [255, 260] } },
   'ad-straddle-side': { v: 'f', x: 80, s: 38, h: 30, aR: [352, 352], aL: [62, 30], lR: [356, 356, 60], hl: ['thR'], from: { s: 90, h: 90, aR: [285, 280], aL: [255, 260] } },
+  'ad-happy-baby': { ...supine, lR: [125, 88, 180], aR: [72, 84], hl: ['pelvis', 'thR'], from: { lR: [60, 300, 0], aR: [5, 0] } },
+  'ad-supine-butterfly': { v: 'f', top: true, x: 86, y: 46, s: 180, h: 180, pa: 180, aR: [40, 40], aL: [-40, -40], lR: [38, 305, 0, 0.9, 0.9], lL: [-38, 55, 0, 0.9, 0.9], hl: ['thR', 'thL'], from: { lR: [8, 352, 0, 0.6, 0.6], lL: [-8, 8, 0, 0.6, 0.6] } },
+  'ad-half-frog': { v: 'f', top: true, x: 88, y: 48, s: 180, h: 180, pa: 180, aR: [120, 185], aL: [240, 175], lL: [0, 0, 0], lR: [82, 0, 0], hl: ['thR', 'pelvis'], from: { lR: [10, 0, 0] } },
+  'ad-deep-squat': { ...deepSquat, hl: ['thR', 'thL'], from: { lR: [55, 280, 290, 0.5, 0.9], lL: [125, 260, 250, 0.5, 0.9] } },
 
   // ---------- Mollets & chevilles ----------
   'an-calf-wall': { x: 64, wall: 96, s: 75, h: 80, aR: [10, 10, 90], lR: [305, 262, 0], lL: [240, 240, 0], hl: ['shL'], from: { s: 86, h: 88, lR: [285, 265, 0], lL: [262, 262, 0] } },
@@ -131,6 +137,10 @@ const ACTIVATIONS = {
   'act-lunge-twist': { x: 72, s: 30, h: 48, face: 0.3, aL: [276, 276], aR: [92, 92], lR: [35, 265, 0], lL: [200, 185, 180], hl: ['upback', 'thL'], loop: true, dur: 3.6, from: { h: 35, face: 1, aR: [286, 345] } },
   'act-hip-circles': { ...quad, lL: [270, 180, 180], lR: [292, 196, 196], hl: ['pelvis', 'thR'], lin: true, dur: 3, seq: [{ lR: [275, 180, 180, 0.5] }, { lR: [244, 164, 164] }, { lR: [270, 180, 180] }, {}] },
   'act-high-knees': { ...standL, hl: ['pelvis'], seq: [{ lR: [10, 270, 0], aR: [300, 20] }, {}, { lL: [10, 270, 0], aR: [300, 20] }, {}] },
+  'act-hip-gate': { ...standF, lL: [262, 270, 240], hl: ['pelvis', 'thR'], dur: 3, seq: [{ lR: [280, 270, 270, 0.3, 0.9] }, { lR: [352, 268, 270, 1, 0.9] }, {}] },
+  'act-fire-hydrant': { ...quad, lL: [270, 180, 180], lR: [278, 180, 180, 0.3], hl: ['pelvis', 'thR'], loop: true, dur: 2.4, from: { lR: [270, 180, 180] } },
+  'act-frog-rocks': { ...STRETCHES['ad-frog'], loop: true, dur: 3 },
+  'act-squat-open': { ...deepSquat, hl: ['thR', 'thL'], seq: [{ lR: [4, 275, 300, 0.9, 0.9] }, {}, { lL: [176, 265, 240, 0.9, 0.9] }, {}] },
   'act-bridge': { ...supine, s: 197, aR: [0, 0], lR: [15, 300, 0], hl: ['pelvis'], loop: true, dur: 3, from: { s: 180, lR: [35, 311, 0] } },
   'act-9090-switch': { v: 'f', x: 80, s: 90, aR: [318, 285], aL: [222, 255], lR: [55, 290, 270, 1, 1], lL: [125, 250, 270, 1, 1], hl: ['pelvis'], dur: 5,
     seq: [{ lR: [-7, 180, 270, 1, 0.4], lL: [-20, 180, 270, 0.6, 1] }, {}, { lL: [187, 360, 270, 1, 0.4], lR: [200, 360, 270, 0.6, 1] }, {}] },

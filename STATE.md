@@ -8,7 +8,7 @@ sur chaque téléphone (pas de backend, pas de compte).
 - Deux types de séance : Quotidienne (étirements tenus, 6/15/20 min, selon les priorités) et Activation
   (mouvements dynamiques, 3/6/12 min, selon le sport : CrossFit, course, golf, vélo ; `SPORTS` et
   `ACTIVATIONS` dans `js/data.js`).
-- Animations : les 71 étirements et les 27 mouvements d'activation ont un personnage articulé animé, dessiné
+- Animations : les 75 étirements et les 31 mouvements d'activation ont un personnage articulé animé, dessiné
   en SVG par `js/figure.js` à partir des postures de `js/poses.js`. Étirements : mise en position, tenue,
   retour. Activation : va-et-vient (`loop`) ou enchaînement de positions (`seq`). Léger, hors ligne.
 - Vidéos : l'app lit `videos/<id exercice>.mp4` (5 s, muet, en boucle) quand le fichier existe, sinon lien de
@@ -23,12 +23,13 @@ sur chaque téléphone (pas de backend, pas de compte).
   intégrée pour arrêter ; pause automatique quand on quitte l'app ; chaque exercice terminé est
   enregistré aussitôt.
 - Interface refaite pour la salle (2026-12-22) : vignettes dans la liste, onglets à icônes, transitions.
-- Trois pages : Exercices (les 98, par zone, étirements ou activation), Ma séance (parcours en étapes :
+- Trois pages : Exercices (tous, par zone, étirements ou activation), Ma séance (parcours en étapes :
   type, sport si activation, durée, puis la séance et « Commencer »), Profil (mobilité, réglages et
   historique des 10 dernières séances).
 - Revue et QA indépendantes passées ; constats mineurs laissés : un exercice à deux côtés compte même si
   le premier côté a été sauté ; l'ordre par position mélange chaise et sol ; fraîcheur plafonnée à 30 jours.
-- Bibliothèque : 71 étirements et 27 mouvements d'activation (`js/data.js`).
+- Bibliothèque : 75 étirements et 31 mouvements d'activation (`js/data.js`), dont 8 d'ouverture de hanche
+  ajoutés le 2026-12-22 (zones adducteurs, fessiers, fléchisseurs de hanche).
 - Hors ligne par service worker (`sw.js`).
 
 ## Commandes
