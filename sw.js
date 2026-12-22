@@ -1,7 +1,7 @@
 // Offline support. The whole app is one versioned set of files: a new version is downloaded
 // completely before it replaces the old one, so files of two versions are never mixed.
 // CACHE is written by `npm run stamp` from the content of ASSETS.
-const CACHE = 'dowog-46899c2c47';
+const CACHE = 'dowog-c98fcb7db5';
 const ASSETS = [
   './',
   'styles.css',
@@ -13,6 +13,8 @@ const ASSETS = [
   'js/poses.js',
   'js/store.js',
   'js/measures.js',
+  'js/sealed.js',
+  'js/vault.js',
   'js/videos.js',
   'icons/icon-192.png',
   'icons/icon-512.png',

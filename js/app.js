@@ -7,6 +7,8 @@ import {
   generateSession, sessionSeconds, exerciseCost, scoreOf, buildSteps, maxLevel, focusZones,
   weeklyDose, WEEKLY_DOSE, WEEKLY_DAYS_GOAL,
 } from './engine.js';
+import { SEALED } from './sealed.js';
+import { unseal } from './vault.js';
 import { load, save, clear, emptyState, exportData, importData } from './store.js';
 
 const $app = document.getElementById('app');
@@ -893,6 +895,14 @@ function viewMeasures() {
     <h1>Mes mesures</h1>
     <p class="lead">En % de l'amplitude complète, de 0 à 100. Laisse vide ce que tu n'as pas.</p>
     ${banner()}
+    ${
+      SEALED.length && !view.entry
+        ? `<form data-form="code" class="card fields">
+      <label class="num"><span>Tu as un code personnel ? Il remplit le formulaire avec tes mesures.</span><input name="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="24" placeholder="XXXXX-XXXXX"></label>
+      <button class="btn small">Déverrouiller</button>
+    </form>`
+        : ''
+    }
     <form data-form="measures" class="stack">
       <label class="num wide"><span>Date de la mesure</span><input name="date" type="date" value="${iso}" max="${iso > new Date().toISOString().slice(0, 10) ? iso : new Date().toISOString().slice(0, 10)}"></label>
       ${MEASURES.map(
@@ -1312,6 +1322,23 @@ $app.addEventListener('change', async (event) => {
   render();
 });
 
+/** A personal code fills the form with that person's measures; nothing is saved before "Enregistrer". */
+async function unlock(code) {
+  notice = 'Vérification…';
+  render();
+  let entry = null;
+  try {
+    const text = await unseal(SEALED, code ?? '');
+    entry = text ? parseLink(`#mesures=${text}`) : null;
+  } catch {
+    entry = null;
+  }
+  if (view.name !== 'measures') return;
+  notice = entry ? 'Mesures chargées : vérifie-les, puis enregistre.' : 'Code inconnu.';
+  if (entry) view = { name: 'measures', entry };
+  render();
+}
+
 function saveMeasures(form) {
   const num = (name) => {
     const text = form.get(name)?.toString().trim();
@@ -1352,6 +1379,7 @@ function saveMeasures(form) {
 $app.addEventListener('submit', (event) => {
   event.preventDefault();
   if (event.target.dataset.form === 'measures') return saveMeasures(new FormData(event.target));
+  if (event.target.dataset.form === 'code') return unlock(new FormData(event.target).get('code'));
   const name = new FormData(event.target).get('name')?.toString().trim();
   if (!name) return;
   state.name = name;

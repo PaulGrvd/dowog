@@ -68,7 +68,7 @@ export function sportLevel(sport, profile, values) {
   return Math.round(total / weights) / 10;
 }
 
-/** Measures carried by a link: #mesures=2026-01-07;sh-int:67,73;oh-squat:42 */
+/** Measures carried by a link: #mesures=2025-03-10;sh-int:60,80;oh-squat:50 */
 export function parseLink(hash) {
   const m = /^#mesures=(.+)$/.exec(hash ?? '');
   if (!m) return null;

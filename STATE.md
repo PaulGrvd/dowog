@@ -26,6 +26,10 @@ chaque push sur `main` republie). Paul a autorisé Claude à publier ce site (20
   articulation, gauche et droite, dans Profil > Mes mesures, ou préremplie par un lien `#mesures=…` (rien n'est
   enregistré sans validation). Elles fixent le score des zones couvertes (mesure la plus faible) et priment sur
   l'autotest. Score global et par groupe = moyennes simples (diffère de l'app d'origine).
+- Mesures personnelles sous code : `js/sealed.js` contient des mesures chiffrées (AES-GCM, clé dérivée du code,
+  `js/vault.js`). Dans Profil > Mes mesures, le code remplit le formulaire. Ajouter quelqu'un :
+  `npm run seal -- "AAAA-MM-JJ;id:g,d;…" [CODE]` puis `npm run stamp`. Le code n'est stocké nulle part.
+  Le dépôt est public : ne jamais y mettre de mesures en clair (le commit a100291 en contient dans un test).
 - Par sport (CrossFit, Course, Golf, Vélo, Hyrox) : ce que le sport demande, niveau estimé sur 10 et zones
   limitantes, dans Profil > Ma mobilité par sport. Textes rédigés pour Dowog.
 - Données : export / import en fichier, partage de la semaine, demande de stockage persistant.
