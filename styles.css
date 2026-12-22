@@ -33,8 +33,13 @@ body {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
-  overscroll-behavior-y: none;
+  overscroll-behavior: none;
+  overflow: hidden;
 }
+
+/* The page itself never scrolls: each screen scrolls inside a fixed frame, so the browser's bars
+   stay put and the bottom menu cannot move. */
+#app { position: fixed; inset: 0; display: flex; flex-direction: column; }
 
 h1, h2, p, ol, ul, dl, dd { margin: 0; }
 ol, ul { padding: 0; list-style: none; }
@@ -49,16 +54,24 @@ button { cursor: pointer; touch-action: manipulation; }
 /* ---------- layout ---------- */
 
 .screen {
+  flex: 1 1 0;
+  width: 100%;
   max-width: 480px;
-  min-height: 100dvh;
+  min-height: 0;
   margin: 0 auto;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
   padding: calc(env(safe-area-inset-top) + 24px) 20px calc(env(safe-area-inset-bottom) + 24px);
   display: flex;
   flex-direction: column;
   gap: 16px;
 }
-.screen.with-tabs { padding-bottom: calc(var(--safe-b) + var(--tabs-h) + 24px); }
-.screen.with-cta { padding-bottom: calc(var(--safe-b) + var(--tabs-h) + 104px); }
+.screen::-webkit-scrollbar { display: none; }
+.screen:not(.player) > * { flex-shrink: 0; }
+.screen.with-tabs { padding-bottom: 24px; }
+.screen.with-cta { padding-bottom: 104px; }
 .screen.center { justify-content: center; }
 .screen.in > * { animation: rise 0.36s var(--ease) both; }
 .screen.in > :nth-child(2) { animation-delay: 0.03s; }
@@ -207,12 +220,11 @@ h2.group { margin: 10px 2px -6px; color: var(--muted); font-size: 13px; font-wei
 .cta > * { pointer-events: auto; }
 
 .tabs {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 3;
+  flex: none; z-index: 3;
   display: grid; grid-template-columns: repeat(3, 1fr);
   height: calc(var(--safe-b) + var(--tabs-h));
   padding-bottom: var(--safe-b);
-  background: rgba(16, 14, 12, 0.86);
-  -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px);
+  background: var(--bg);
   border-top: 1px solid var(--line);
 }
 .tabs button {
@@ -327,7 +339,7 @@ h2.group { margin: 10px 2px -6px; color: var(--muted); font-size: 13px; font-wei
 /* ---------- player ---------- */
 
 .player {
-  gap: 12px; height: 100dvh; min-height: 0; overflow-y: auto;
+  gap: 12px;
   padding-top: calc(env(safe-area-inset-top) + 10px); padding-bottom: calc(env(safe-area-inset-bottom) + 100px);
 }
 .player h1 { font-size: 26px; }

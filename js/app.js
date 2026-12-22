@@ -1091,10 +1091,14 @@ const VIEWS = {
 };
 
 function render() {
+  // Redrawing replaces the scrolling screen: keep its position unless the screen changes.
+  const scrolled = $app.querySelector('.screen')?.scrollTop ?? 0;
   $app.innerHTML = VIEWS[view.name]();
   const key = `${view.name}-${view.i ?? view.step ?? view.filter ?? ''}`;
-  if (key !== shownView) {
-    window.scrollTo(0, 0);
+  if (key === shownView) {
+    const screen = $app.querySelector('.screen');
+    if (screen) screen.scrollTop = scrolled;
+  } else {
     shownView = key;
     $app.querySelector('.screen')?.classList.add('in');
   }
