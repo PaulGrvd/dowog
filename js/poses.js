@@ -5,6 +5,7 @@
 //   aR / aL  [upper arm, forearm, hand, scale]             lR / lL  [thigh, shin, foot, thigh scale, shin scale]
 //   sw  shoulder width   nose / face  where the head looks   hl  highlighted parts
 //   from  the starting position (fields that differ)   loop  back-and-forth instead of hold
+//   seq  further positions chained in a loop (the last one must equal the pose itself)   lin  constant speed
 
 const stand = { x: 80, s: 90, aR: [268, 272], lR: [270, 270, 0] };
 const standF = { v: 'f', x: 80, s: 90, aR: [288, 274], aL: [252, 266], lR: [278, 270, 300] };
@@ -16,7 +17,7 @@ const supine = { x: 80, s: 180, h: 180, aR: [5, 0], lR: [0, 0, 80] };
 const prone = { x: 78, s: 0, h: 0, aR: [185, 180], lR: [180, 180, 180] };
 const lunge = { x: 76, s: 90, aR: [262, 300], lR: [20, 270, 0], lL: [217, 180, 180] };
 
-export const POSES = {
+const STRETCHES = {
   // ---------- Cou ----------
   'neck-tilt': { ...standF, h: 58, aR: [82, 168], hl: ['neck'], from: { h: 90, aR: [288, 274] } },
   'neck-rot': { ...standF, nose: 1, hl: ['neck'], from: { nose: 0 } },
@@ -110,3 +111,41 @@ export const POSES = {
   'an-downdog': { x: 66, s: 320, h: 320, aR: [320, 320], lR: [254, 246, 340], lL: [264, 234, 325], hl: ['shR', 'shL'], loop: true, dur: 3, from: { lR: [264, 234, 325], lL: [254, 246, 340] } },
   'an-toes': { ...heels, lR: [345, 176, 270], hl: ['ankleR', 'ftR'], from: { lR: [298, 178, 270] } },
 };
+
+const standL = { ...stand, lL: [270, 270, 0] };
+const squat = { x: 76, s: 66, h: 80, aR: [318, 62], lR: [28, 252, 0], lL: [28, 252, 0] };
+
+// Activation moves: continuous back-and-forth or chained positions.
+const ACTIVATIONS = {
+  'act-neck-arcs': { ...standF, h: 58, hl: ['neck'], seq: [{ h: 90 }, { h: 122 }, { h: 90 }, {}] },
+  'act-neck-turns': { ...standF, nose: 1, hl: ['neck'], seq: [{ nose: 0 }, { nose: -1 }, { nose: 0 }, {}] },
+  'act-arm-circles': { ...stand, aR: [270, 270, 270, 0.78], hl: ['shoR'], lin: true, dur: 2.4, seq: [{ aR: [360, 360, 360, 0.78] }, { aR: [450, 450, 450, 0.78] }, { aR: [540, 540, 540, 0.78] }, { aR: [630, 630, 630, 0.78] }] },
+  'act-pass-through': { ...stand, aR: [-50, -50, -50, 0.78], hl: ['shoR'], loop: true, dur: 3.4, from: { aR: [232, 232, 232, 0.78] } },
+  'act-scap-pushup': { ...quad, b: 4, aR: [270, 270, 270, 1], hl: ['upback', 'shoR'], loop: true, dur: 2.4, from: { b: -4, s: 8, aR: [270, 270, 270, 0.84] } },
+  'act-trunk-twist': { ...standF, aR: [305, 235], aL: [235, 305], hl: ['upback'], seq: [{ sw: 3.5, nose: 1 }, {}, { sw: 3.5, nose: -1 }, {}] },
+  'act-quad-rot': { ...STRETCHES['th-quad-rot'], loop: true, dur: 3.4 },
+  'act-wrist-circles': { ...standF, aR: [290, 180, 90], aL: [250, 0, 90], hl: ['wristR'], lin: true, dur: 2.4, seq: [{ aR: [290, 180, 180], aL: [250, 0, 180] }, { aR: [290, 180, 270], aL: [250, 0, 270] }, { aR: [290, 180, 360], aL: [250, 0, 360] }, { aR: [290, 180, 450], aL: [250, 0, 450] }] },
+  'act-wrist-rocks': { ...quad, x: 68, aR: [254, 254, 0], lR: [287, 180, 180], hl: ['wristR', 'faR'], loop: true, dur: 2.6, from: { x: 62, aR: [270, 270, 0], lR: [270, 180, 180] } },
+  'act-catcow': { ...STRETCHES['th-catcow'], dur: 3, hl: ['lowback'] },
+  'act-side-bends': { ...standF, hl: ['spine'], dur: 5, seq: [{ s: 70, h: 62, aL: [76, 46, 46, 0.8] }, {}, { s: 110, h: 118, aR: [104, 134, 134, 0.8] }, {}] },
+  'act-lunge-twist': { x: 72, s: 30, h: 48, face: 0.3, aL: [276, 276], aR: [92, 92], lR: [35, 265, 0], lL: [200, 185, 180], hl: ['upback', 'thL'], loop: true, dur: 3.6, from: { h: 35, face: 1, aR: [286, 345] } },
+  'act-hip-circles': { ...quad, lL: [270, 180, 180], lR: [292, 196, 196], hl: ['pelvis', 'thR'], lin: true, dur: 3, seq: [{ lR: [275, 180, 180, 0.5] }, { lR: [244, 164, 164] }, { lR: [270, 180, 180] }, {}] },
+  'act-high-knees': { ...standL, hl: ['pelvis'], seq: [{ lR: [10, 270, 0], aR: [300, 20] }, {}, { lL: [10, 270, 0], aR: [300, 20] }, {}] },
+  'act-bridge': { ...supine, s: 197, aR: [0, 0], lR: [15, 300, 0], hl: ['pelvis'], loop: true, dur: 3, from: { s: 180, lR: [35, 311, 0] } },
+  'act-9090-switch': { v: 'f', x: 80, s: 90, aR: [318, 285], aL: [222, 255], lR: [55, 290, 270, 1, 1], lL: [125, 250, 270, 1, 1], hl: ['pelvis'], dur: 5,
+    seq: [{ lR: [-7, 180, 270, 1, 0.4], lL: [-20, 180, 270, 0.6, 1] }, {}, { lL: [187, 360, 270, 1, 0.4], lR: [200, 360, 270, 0.6, 1] }, {}] },
+  'act-leg-swing': { ...standL, aR: [215, 200], lR: [322, 322, 52], hl: ['thR'], loop: true, dur: 2, from: { lR: [234, 226, 316] } },
+  'act-inchworm': { x: 90, s: 15, h: 20, aR: [270, 270], lR: [195, 195, 270], hl: ['thR'], loop: true, dur: 5, from: { x: 60, s: -60, h: -75, lR: [268, 266, 0] } },
+  'act-good-morning': { ...stand, x: 74, s: 15, h: 25, aR: [-40, 75], lR: [262, 275, 0], hl: ['thR'], loop: true, dur: 3.4, from: { x: 80, s: 90, h: 90, aR: [35, 150], lR: [270, 270, 0] } },
+  'act-reverse-lunge': { ...standL, aR: [250, 320], hl: ['thR'], dur: 5, seq: [{ lR: [10, 270, 0], lL: [230, 176, 260] }, {}, { lL: [10, 270, 0], lR: [230, 176, 260] }, {}] },
+  'act-heel-pull': { ...standL, hl: ['thR'], seq: [{ lR: [260, 110, 150], aR: [254, 264] }, {}, { lL: [260, 110, 150], aR: [254, 264] }, {}] },
+  'act-side-swing': { ...standF, lL: [262, 270, 240], lR: [322, 322, 340], hl: ['thR'], loop: true, dur: 2, from: { lR: [250, 250, 250] } },
+  'act-cossack': { v: 'f', x: 80, s: 90, aR: [300, 250], aL: [240, 290], lR: [300, 300, 330], lL: [240, 240, 210], hl: ['thR', 'thL'], dur: 5,
+    seq: [{ x: 88, lR: [350, 262, 290], lL: [215, 215, 210] }, {}, { x: 72, lL: [190, 278, 250], lR: [325, 325, 330] }, {}] },
+  'act-squat-pry': { ...squat, hl: ['ankleR', 'shR'], seq: [{ lR: [16, 238, 0] }, {}, { lL: [16, 238, 0] }, {}] },
+  'act-ankle-rocks': { ...STRETCHES['an-knee-wall'], loop: true, dur: 2.6 },
+  'act-pedal-dog': { ...STRETCHES['an-downdog'], dur: 2 },
+  'act-pogo': { ...stand, y: 34, aR: [262, 290], lR: [270, 270, 318], hl: ['shR'], loop: true, dur: 0.7, from: { y: 42, lR: [270, 270, 0] } },
+};
+
+export const POSES = { ...STRETCHES, ...ACTIVATIONS };

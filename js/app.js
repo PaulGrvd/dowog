@@ -14,7 +14,19 @@ const KINDS = {
 };
 const SCORE_LABEL = ['Très raide', 'Raide', 'Correct', 'Souple'];
 const MODS = [[-1, 'Moins'], [0, 'Auto'], [1, 'Plus']];
-const RING = 2 * Math.PI * 54;
+const ICONS = {
+  prev: '<path d="M15 5l-7 7 7 7"/>',
+  next: '<path d="M9 5l7 7-7 7"/>',
+  chev: '<path d="M6 9l6 6 6-6"/>',
+  pause: '<path d="M8 5v14M16 5v14"/>',
+  play: '<path d="M8 5l11 7-11 7z"/>',
+  shuffle: '<path d="M3 7h3c5 0 6 10 11 10h4M3 17h3c1.7 0 2.9-1.1 3.9-2.6M13.6 9.6C14.6 8.1 15.8 7 17.5 7H21M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5"/>',
+  home: '<circle cx="12" cy="13.5" r="7"/><path d="M12 9.5v4l2.5 2M9.5 3h5"/>',
+  profile: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-3.6 4-5.2 7.5-5.2s6.3 1.6 7.5 5.2"/>',
+  history: '<path d="M5 20v-8M12 20V4M19 20v-5"/>',
+  check: '<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+};
+const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 let state = load();
 let view = state.testedAt ? { name: 'home' } : { name: 'welcome' };
@@ -53,7 +65,10 @@ function newSession() {
 }
 
 const stillOnly = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches ?? false;
-const hasDemo = (ex) => VIDEOS.has(ex.id) || Object.hasOwn(POSES, ex.id);
+
+/** Small still figure for the session list. */
+const thumb = (ex) =>
+  `<span class="thumb" aria-hidden="true">${Object.hasOwn(POSES, ex.id) ? figureSvg(POSES[ex.id], { animate: false }) : ''}</span>`;
 
 /** A clip when there is one, else the animated figure, else a link to a video search. */
 function demo(ex, label) {
@@ -94,7 +109,7 @@ function beep(freq, dur = 0.12) {
     const osc = audio.createOscillator();
     const gain = audio.createGain();
     osc.frequency.value = freq;
-    gain.gain.setValueAtTime(0.25, t);
+    gain.gain.setValueAtTime(0.5, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
     osc.connect(gain).connect(audio.destination);
     osc.start(t);
@@ -187,44 +202,95 @@ function creditCurrent(manual) {
 function advance(manual) {
   const step = player.steps[player.i];
   creditCurrent(manual);
-  if (player.i + 1 >= player.steps.length) return finish();
   if (!manual) {
     beep(step.type === 'prep' ? 880 : 660, 0.35);
     navigator.vibrate?.(120);
   }
+  if (player.i + 1 >= player.steps.length) return finish();
   setStep(player.i + 1);
 }
+
+/** Seconds of countdown beeps before the end of a step: 5 for a movement, 3 while getting ready. */
+const warnSeconds = (step) => (step.type === 'hold' ? 5 : 3);
 
 function tick() {
   if (!player || player.pausedLeft !== null) return;
   const left = leftMs();
   if (left <= 0) return advance(false);
+  const step = player.steps[player.i];
   const sec = Math.ceil(left / 1000);
-  if (sec <= 3 && sec !== player.lastBeep) {
+  // No countdown beep on the very first second of a short step: the step-change tone is still playing.
+  if (sec <= warnSeconds(step) && sec < step.sec && sec !== player.lastBeep) {
     player.lastBeep = sec;
-    beep(440);
+    beep(step.type === 'hold' ? 587 : 440, 0.1);
+    // Restart the pulse on the clock: a visual countdown for a phone on silent.
+    const el = document.getElementById('clock');
+    if (el) {
+      el.classList.remove('pulse');
+      void el.offsetWidth;
+      el.classList.add('pulse');
+    }
   }
   paintClock(left);
 }
 
+const clockText = (left) => {
+  const sec = Math.max(0, Math.ceil(left / 1000));
+  return sec >= 60 ? clock(sec) : String(sec);
+};
+const elapsed = (step, left) => 1 - Math.max(0, Math.min(1, left / (step.sec * 1000)));
+const ending = (step, left) => step.type === 'hold' && left <= 5000;
+
 function paintClock(left) {
   const step = player.steps[player.i];
   const el = document.getElementById('clock');
-  const ring = document.getElementById('ring');
-  if (!el || !ring) return;
-  el.textContent = clock(Math.max(0, Math.ceil(left / 1000)));
-  ring.style.strokeDashoffset = String(RING * (1 - Math.max(0, Math.min(1, left / (step.sec * 1000)))));
+  const meter = document.getElementById('meter');
+  if (!el || !meter) return;
+  el.textContent = clockText(left);
+  meter.style.transform = `scaleX(${elapsed(step, left)})`;
+  el.closest('.player')?.classList.toggle('ending', ending(step, left));
 }
 
-function togglePause() {
-  if (player.pausedLeft === null) {
+function setPaused(paused) {
+  if (paused === (player.pausedLeft !== null)) return;
+  if (paused) {
     player.pausedLeft = Math.max(0, player.endsAt - Date.now());
   } else {
     unlockAudio();
     player.endsAt = Date.now() + player.pausedLeft;
     player.pausedLeft = null;
   }
-  render();
+}
+
+const phaseLabel = (step, paused) =>
+  (step.type === 'hold'
+    ? step.ex.dyn ? 'En mouvement' : 'Tiens la position'
+    : step.side === 'Côté droit' ? 'Change de côté' : 'Installe-toi') + (paused ? ' · en pause' : '');
+const pauseLabel = (paused) => (paused ? `${icon('play')}Reprendre` : `${icon('pause')}Pause`);
+
+/** Freeze or resume the demonstration along with the timer. */
+function syncDemo() {
+  if (!player) return;
+  const paused = player.pausedLeft !== null;
+  const svg = $app.querySelector('.player .figure');
+  if (paused) svg?.pauseAnimations?.();
+  else svg?.unpauseAnimations?.();
+  const clip = $app.querySelector('.player video');
+  if (paused) clip?.pause();
+  else clip?.play()?.catch?.(() => {});
+}
+
+/** Pause or resume without redrawing the screen, so that the demonstration does not restart. */
+function togglePause() {
+  setPaused(player.pausedLeft === null);
+  const root = $app.querySelector('.player');
+  if (!root) return render();
+  const paused = player.pausedLeft !== null;
+  root.classList.toggle('paused', paused);
+  root.querySelector('#phase').textContent = phaseLabel(player.steps[player.i], paused);
+  root.querySelector('[data-action="pause"]').innerHTML = pauseLabel(paused);
+  syncDemo();
+  paintClock(leftMs());
 }
 
 function finish() {
@@ -245,7 +311,7 @@ function tabs(active) {
   return `<nav class="tabs" aria-label="Navigation">${items
     .map(
       ([to, label]) =>
-        `<button data-action="nav" data-to="${to}" ${active === to ? 'aria-current="page"' : ''}>${label}</button>`,
+        `<button data-action="nav" data-to="${to}" ${active === to ? 'aria-current="page"' : ''}>${icon(to)}<span>${label}</span></button>`,
     )
     .join('')}</nav>`;
 }
@@ -300,8 +366,8 @@ function viewHome() {
     </div>`;
   return `
   <section class="screen with-tabs with-cta">
-    <p class="eyebrow">Séance du jour</p>
-    <h1>Salut ${esc(state.name)}</h1>
+    <p class="eyebrow">Salut ${esc(state.name)}</p>
+    <h1>Ta séance</h1>
     ${seg('Type de séance', 'kind', Object.entries(KINDS).map(([id, k]) => [id, k.label]), kind())}
     ${activation ? seg('Sport', 'sport', SPORTS.map((s) => [s.id, s.label]), sport().id) : ''}
     ${seg('Durée de la séance', 'minutes', KINDS[kind()].durations.map((m) => [m, `${m} min`]), sessionMinutes())}
@@ -310,6 +376,7 @@ function viewHome() {
         ? `Mouvements dynamiques pour préparer les zones sollicitées : <b>${esc(sport().label)}</b>.`
         : `Étirements tenus. Priorités : ${top.map((z) => `<b>${esc(z.label)}</b>`).join(', ')}.`
     }</p>
+    <p class="plan-head"><span>${session.length} exercice${session.length > 1 ? 's' : ''}</span><span>${minutes(total)}</span></p>
     <ol class="plan">
       ${session
         .map((ex) => {
@@ -317,11 +384,12 @@ function viewHome() {
           return `
         <li>
           <button class="row" data-action="open" data-id="${ex.id}" aria-expanded="${open}">
-            <span>
+            ${thumb(ex)}
+            <span class="row-text">
               <span class="ex-name">${esc(ex.name)}</span>
               <span class="ex-meta">${esc(zoneLabel[ex.zone])} · ${holdLabel(ex)}</span>
             </span>
-            <span class="chev" aria-hidden="true">${open ? '−' : '+'}</span>
+            <span class="chev">${icon('chev')}</span>
           </button>
           ${open ? `<div class="details">${demo(ex, 'Chercher une vidéo')}<p>${esc(ex.cues)}</p></div>` : ''}
         </li>`;
@@ -329,8 +397,8 @@ function viewHome() {
         .join('')}
     </ol>
     <div class="cta">
-      <button class="btn" data-action="shuffle">Autre séance</button>
-      <button class="btn primary" data-action="start">Démarrer · ${minutes(total)}</button>
+      <button class="btn square" data-action="shuffle" aria-label="Proposer une autre séance">${icon('shuffle')}</button>
+      <button class="btn primary" data-action="start">${icon('play')}Démarrer</button>
     </div>
   </section>
   ${tabs('home')}`;
@@ -342,56 +410,68 @@ function viewPlayer() {
   const paused = player.pausedLeft !== null;
   const left = leftMs();
   const nextEx = session[step.exIndex + 1];
-  const phase =
-    step.type === 'hold'
-      ? ex.dyn ? 'En mouvement' : 'Tiens la position'
-      : step.side === 'Côté droit' ? 'Change de côté' : 'Installe-toi';
-  const hasVideo = hasDemo(ex);
   const flash = player.flash ? 'enter' : '';
   player.flash = false;
   return `
-  <section class="screen player ${step.type} ${flash} ${hasVideo ? 'has-video' : ''}">
+  <section class="screen player ${step.type} ${flash} ${paused ? 'paused' : ''} ${ending(step, left) ? 'ending' : ''}">
     <header class="bar">
       <button class="link" data-action="quit">Terminer</button>
-      <span class="count">${step.exIndex + 1} / ${session.length}</span>
+      <div class="segs" aria-hidden="true">${session
+        .map((_, n) => `<i class="${n < step.exIndex ? 'done' : n === step.exIndex ? 'now' : ''}"></i>`)
+        .join('')}</div>
+      <span class="count">${step.exIndex + 1}/${session.length}</span>
     </header>
-    <p class="eyebrow" aria-live="polite">${phase}${paused ? ' · en pause' : ''}</p>
-    <h1>${esc(ex.name)}</h1>
-    <p class="side">${esc(step.side ?? zoneLabel[ex.zone])}</p>
-    ${hasVideo ? demo(ex) : ''}
-    <div class="dial">
-      <svg viewBox="0 0 120 120" aria-hidden="true">
-        <circle class="track" cx="60" cy="60" r="54"/>
-        <circle id="ring" class="prog" cx="60" cy="60" r="54" stroke-dasharray="${RING}"
-          style="stroke-dashoffset:${RING * (1 - Math.max(0, Math.min(1, left / (step.sec * 1000))))}"/>
-      </svg>
-      <span id="clock" class="clock">${clock(Math.max(0, Math.ceil(left / 1000)))}</span>
+    <div class="stage">
+      ${demo(ex, 'Voir une vidéo')}
+      <p class="eyebrow" id="phase" aria-live="polite">${phaseLabel(step, paused)}</p>
+      <h1>${esc(ex.name)}</h1>
+      <p class="side">${esc(step.side ?? zoneLabel[ex.zone])}</p>
+    </div>
+    <div class="timer">
+      <span id="clock" class="clock">${clockText(left)}</span>
+      <div class="meter"><i id="meter" style="transform:scaleX(${elapsed(step, left)})"></i></div>
     </div>
     <p class="cues">${esc(ex.cues)}</p>
-    <p class="next">
-      ${hasVideo ? '' : demo(ex, 'Chercher une vidéo')}
-      <span>${nextEx ? `Ensuite : ${esc(nextEx.name)}` : 'Dernier exercice'}</span>
-    </p>
+    <p class="next">${nextEx ? `Ensuite · ${esc(nextEx.name)}` : 'Dernier exercice'}</p>
     <div class="controls">
-      <button class="btn" data-action="prev" aria-label="Étape précédente" ${player.i === 0 ? 'disabled' : ''}>←</button>
-      <button class="btn primary" data-action="pause">${paused ? 'Reprendre' : 'Pause'}</button>
-      <button class="btn" data-action="next" aria-label="Étape suivante">→</button>
+      <button class="btn square" data-action="prev" aria-label="Étape précédente" ${player.i === 0 ? 'disabled' : ''}>${icon('prev')}</button>
+      <button class="btn primary" data-action="pause">${pauseLabel(paused)}</button>
+      <button class="btn square" data-action="next" aria-label="Étape suivante">${icon('next')}</button>
     </div>
+    ${
+      player.asking
+        ? `<div class="sheet-wrap" data-action="quit-cancel">
+        <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title" data-action="none">
+          <h2 id="sheet-title">Arrêter la séance ?</h2>
+          <p>Les exercices terminés sont déjà enregistrés.</p>
+          <button class="btn primary block" data-action="quit-cancel">Continuer la séance</button>
+          <button class="btn block" data-action="quit-confirm">Terminer maintenant</button>
+        </div>
+      </div>`
+        : ''
+    }
   </section>`;
 }
 
 function viewDone() {
   const none = view.count === 0;
+  const weekAgo = Date.now() - 7 * 86400000;
+  const week = state.history.filter((h) => h.ts >= weekAgo).length;
   return `
-  <section class="screen center">
-    <div class="mark" aria-hidden="true"></div>
+  <section class="screen center done">
+    <div class="badge ${none ? 'off' : ''}" aria-hidden="true">${icon(none ? 'pause' : 'check')}</div>
     <h1>${none ? 'Séance interrompue' : 'Séance terminée'}</h1>
-    <p class="lead">${
+    ${
       none
-        ? 'Aucun exercice terminé, rien n\'a été enregistré.'
-        : `${view.count} exercice${view.count > 1 ? 's' : ''} sur ${view.total}, ${minutes(view.sec)}. La prochaine séance en tiendra compte pour varier.`
-    }</p>
-    <button class="btn primary" data-action="nav" data-to="home">Retour</button>
+        ? '<p class="lead">Aucun exercice terminé, rien n\'a été enregistré.</p>'
+        : `<dl class="stats">
+      <div><dt>Exercices</dt><dd>${view.count}<small>/${view.total}</small></dd></div>
+      <div><dt>Durée</dt><dd>${minutes(view.sec)}</dd></div>
+      <div><dt>Sur 7 jours</dt><dd>${week}</dd></div>
+    </dl>
+    <p class="lead">La prochaine séance en tiendra compte pour varier.</p>`
+    }
+    <button class="btn primary block" data-action="nav" data-to="home">Retour</button>
   </section>`;
 }
 
@@ -481,7 +561,9 @@ function render() {
   if (key !== shownView) {
     window.scrollTo(0, 0);
     shownView = key;
+    $app.querySelector('.screen')?.classList.add('in');
   }
+  if (view.name === 'player') syncDemo();
 }
 
 // ---------- actions ----------
@@ -553,8 +635,17 @@ const actions = {
     advance(true);
   },
   quit() {
-    if (player.pausedLeft === null) togglePause();
-    if (!window.confirm('Arrêter la séance ? Les exercices terminés sont déjà enregistrés.')) return;
+    player.resumeAfter = player.pausedLeft === null;
+    setPaused(true);
+    player.asking = true;
+    render();
+  },
+  'quit-cancel'() {
+    player.asking = false;
+    if (player.resumeAfter) setPaused(false);
+    render();
+  },
+  'quit-confirm'() {
     creditCurrent(true);
     finish();
   },

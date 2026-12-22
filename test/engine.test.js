@@ -263,13 +263,20 @@ test('activation: the zones of the sport dominate, stiff ones a little more', ()
   assert.ok(sum(golf, stiffWrists, ['wrists']) > sum(golf, { scores: allScores(3) }, ['wrists']));
 });
 
-test('motion: every stretch has an animated figure that renders', async () => {
+test('motion: every exercise has an animated figure that renders', async () => {
   const { POSES } = await import('../js/poses.js');
   const { figureSvg } = await import('../js/figure.js');
-  for (const ex of EXERCISES) {
+  for (const ex of ALL_EXERCISES) {
     assert.ok(POSES[ex.id], `no pose for ${ex.id}`);
     const svg = figureSvg(POSES[ex.id]);
-    assert.ok(svg.startsWith('<svg') && svg.includes('<animate'), ex.id);
+    assert.ok(svg.startsWith('<svg') && svg.includes('attributeName="points"'), ex.id);
+    for (const [, keyTimes, values] of svg.matchAll(/keyTimes="([^"]+)" values="([^"]+)"/g)) {
+      const times = keyTimes.split(';').map(Number);
+      assert.equal(times[0], 0, ex.id);
+      assert.equal(times.at(-1), 1, ex.id);
+      assert.ok(times.every((t, i) => i === 0 || t > times[i - 1]), `${ex.id}: keyTimes must increase`);
+      assert.equal(values.split(';').length, times.length, ex.id);
+    }
     assert.ok(!svg.includes('NaN'), ex.id);
   }
   for (const id of Object.keys(POSES)) assert.ok(ALL_EXERCISES.some((e) => e.id === id), `unknown ${id}`);

@@ -176,28 +176,45 @@ function props(pose, E) {
 /**
  * SVG markup for a pose. `pose.from` overrides give the starting position;
  * the figure moves into the pose, holds it and comes back (or swings back and forth with `loop`).
+ * `pose.seq` lists further positions to chain in a continuous loop instead.
  */
 export function figureSvg(pose, { animate = true, at = 1 } = {}) {
   const end = normalize(pose);
   const start = normalize({ ...pose, ...(pose.from ?? {}) });
   const E = joints(end);
 
-  // Timeline: [time 0..1, blend 0..1]
-  const frames = [];
+  // Timeline: `times` (0..1) and the joint positions at each of them.
   const N = 8;
-  if (pose.loop) {
-    for (let i = 0; i <= N; i++) frames.push([(i / N) * 0.5, ease(i / N)]);
-    for (let i = 1; i <= N; i++) frames.push([0.5 + (i / N) * 0.5, ease(1 - i / N)]);
+  let times = [];
+  let poses = [];
+  const seq = pose.seq ? [end, ...pose.seq.map((o) => normalize({ ...pose, ...o }))] : null;
+  const moving = animate && Boolean(pose.from || seq);
+  if (seq) {
+    // Chain of positions; the last one should match the first so that the loop is seamless.
+    const K = seq.length - 1;
+    for (let k = 0; k < K; k++) {
+      for (let i = k ? 1 : 0; i <= N; i++) {
+        times.push((k + i / N) / K);
+        poses.push(joints(lerp(seq[k], seq[k + 1], pose.lin ? i / N : ease(i / N))));
+      }
+    }
+    if (!moving) poses = [joints(lerp(seq[0], seq[1], at))];
   } else {
-    frames.push([0, 0]);
-    for (let i = 0; i <= N; i++) frames.push([0.08 + (i / N) * 0.24, ease(i / N)]);
-    for (let i = 0; i <= N; i++) frames.push([0.82 + (i / N) * 0.15, ease(1 - i / N)]);
-    frames.push([1, 0]);
+    const frames = [];
+    if (pose.loop) {
+      for (let i = 0; i <= N; i++) frames.push([(i / N) * 0.5, ease(i / N)]);
+      for (let i = 1; i <= N; i++) frames.push([0.5 + (i / N) * 0.5, ease(1 - i / N)]);
+    } else {
+      frames.push([0, 0]);
+      for (let i = 0; i <= N; i++) frames.push([0.08 + (i / N) * 0.24, ease(i / N)]);
+      for (let i = 0; i <= N; i++) frames.push([0.82 + (i / N) * 0.15, ease(1 - i / N)]);
+      frames.push([1, 0]);
+    }
+    times = frames.map(([t]) => t);
+    poses = moving ? frames.map(([, t]) => joints(lerp(start, end, t))) : [joints(lerp(start, end, at))];
   }
-  const moving = animate && Boolean(pose.from);
-  const poses = moving ? frames.map(([, t]) => joints(lerp(start, end, t))) : [joints(lerp(start, end, at))];
-  const dur = pose.dur ?? (pose.loop ? 3 : 5);
-  const keyTimes = frames.map(([t]) => f(t * 1000) / 1000).join(';');
+  const dur = pose.dur ?? (seq ? (seq.length - 1) * 1.1 : pose.loop ? 3 : 5);
+  const keyTimes = times.map((t) => f(t * 1000) / 1000).join(';');
   const anim = (attr, values) =>
     moving ? `<animate attributeName="${attr}" dur="${dur}s" repeatCount="indefinite" keyTimes="${keyTimes}" values="${values.join(';')}"/>` : '';
 
