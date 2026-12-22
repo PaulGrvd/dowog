@@ -43,7 +43,8 @@ chaque push sur `main` republie). Paul a autorisé Claude à publier ce site (20
 - `npm run stamp` : à lancer avant chaque publication (calcule le nom du cache dans `sw.js` ; le test
   « release » échoue si on l'oublie). Tout nouveau fichier `js/` doit être ajouté à `ASSETS` dans `sw.js`.
 - `npm run serve` : serveur local sur http://localhost:8080 (à arrêter après usage).
-- `npm run icons`, `npm run videos` : icônes, liste des clips de `videos/` (aucun clip aujourd'hui).
+- `npm run videos` : liste des clips de `videos/` (aucun clip aujourd'hui).
+- Icône : illustration fournie par Paul, redimensionnée dans `icons/` (192 et 512 px).
 
 ## Reste à faire (audit du 2026-12-22)
 - Jamais testé sur un vrai téléphone : son et voix en mode silencieux sur iPhone, écran maintenu allumé en
