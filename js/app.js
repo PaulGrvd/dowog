@@ -1,4 +1,5 @@
-import { ZONES, TESTS, ALL_EXERCISES, SPORTS, GEAR } from './data.js';
+import { ZONES, TESTS, ALL_EXERCISES, SPORTS, GEAR, MEASURES } from './data.js';
+import { PARTS, cleanValues, groupScore, globalScore, zoneRange, scoreFromPct, scoresFromMeasures, zonePct, sportLevel, parseLink } from './measures.js';
 import { VIDEOS } from './videos.js';
 import { POSES } from './poses.js';
 import { figureSvg } from './figure.js';
@@ -41,7 +42,14 @@ const ICONS = {
 const icon = (name) => `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
 let state = load();
-let view = state.testedAt ? { name: 'home', step: 'kind' } : { name: 'welcome' };
+// Measures can arrive in the link; they are shown in the form and saved only once confirmed.
+let pendingMeasures = parseLink(window.location.hash);
+if (pendingMeasures) window.history.replaceState(null, '', window.location.pathname);
+let view = !state.testedAt
+  ? { name: 'welcome' }
+  : pendingMeasures
+    ? { name: 'measures', entry: pendingMeasures }
+    : { name: 'home', step: 'kind' };
 let homeView = { name: 'home', step: 'kind' };
 let session = null;
 let player = null;
@@ -63,6 +71,7 @@ const holdLabel = (ex) => (ex.sides ? `2 × ${ex.sec} s` : `${ex.sec} s`);
 const metaLine = (ex) => `${zoneLabel[ex.zone]} · ${holdLabel(ex)}${GEAR[ex.id] ? ` · ${GEAR[ex.id]}` : ''}`;
 const dayStart = (ts) => new Date(ts).setHours(0, 0, 0, 0);
 const shortDate = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
+const fullDate = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' });
 
 const kind = () => (Object.hasOwn(KINDS, state.kind) ? state.kind : 'daily');
 const sport = () => SPORTS.find((s) => s.id === state.sport) ?? SPORTS[0];
@@ -154,6 +163,10 @@ function back() {
   }
   if (view.name === 'home' && (view.step ?? 'kind') !== 'kind') {
     actions['home-back']();
+    return true;
+  }
+  if (view.name === 'measures') {
+    go({ name: 'profile', fold: 'measures' });
     return true;
   }
   if (['library', 'profile', 'done'].includes(view.name)) {
@@ -778,6 +791,125 @@ function viewDone() {
   </section>`;
 }
 
+// ---------- measures and sports ----------
+
+const lastMeasures = () => state.measures.at(-1) ?? null;
+const TONE = ['Limitant', 'À travailler', 'Correct', 'Atout'];
+const pctBar = (pct) => `<span class="gauge s${scoreFromPct(pct)}" aria-hidden="true"><i style="width:${pct}%"></i></span>`;
+function delta(now, before) {
+  if (now === null || before === null || before === undefined) return '';
+  const d = now - before;
+  return `<small class="delta ${d > 0 ? 'up' : d < 0 ? 'down' : ''}">${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d)}</small>`;
+}
+
+/** Measured mobility at a glance: overall score and the six groups. */
+function measuresCard() {
+  const last = lastMeasures();
+  if (!last) return '';
+  const prev = state.measures.at(-2);
+  const score = (values) => (values ? globalScore(values) : null);
+  return `
+    <div class="card measured">
+      <div class="week-head">
+        <p><b>${score(last.values)}</b><small> % · mobilité mesurée</small>${delta(score(last.values), score(prev?.values))}</p>
+        <p class="week-meta">${fullDate.format(new Date(last.ts))}</p>
+      </div>
+      <ul class="bars">${MEASURES.map((g) => {
+        const pct = groupScore(g, last.values);
+        return pct === null
+          ? ''
+          : `<li><span>${esc(g.label)}</span>${pctBar(pct)}<b>${pct}</b>${delta(pct, prev ? groupScore(g, prev.values) : null)}</li>`;
+      }).join('')}</ul>
+    </div>`;
+}
+
+/** Every measure, left and right. */
+function measuresDetail() {
+  const last = lastMeasures();
+  const button = `<button class="btn small block" data-action="measures">${last ? 'Mettre à jour mes mesures' : 'Saisir mes mesures'}</button>`;
+  if (!last) {
+    return `<p class="hint">Tu as des mesures d'amplitude venant d'une autre app ou d'un kiné ? Saisis-les en % : elles recalent tes zones plus finement que l'autotest, côté gauche et côté droit.</p>${button}`;
+  }
+  const line = (label, pct) => `<li><span>${label}</span>${pctBar(pct)}<b>${pct}</b></li>`;
+  return `${MEASURES.map((g) => {
+    const parts = g.parts.filter((p) => Object.hasOwn(last.values, p.id));
+    if (!parts.length) return '';
+    return `<div class="card">
+        <p class="ex-name">${esc(g.label)} · ${groupScore(g, last.values)} %</p>
+        ${parts
+          .map((p) => {
+            const v = last.values[p.id];
+            const gap = p.sides ? Math.abs(v[0] - v[1]) : 0;
+            return `<p class="level">${esc(p.label)}${gap >= 10 ? ` · écart gauche / droite de ${gap} points` : ''}</p>
+        <ul class="bars">${p.sides ? line('Gauche', v[0]) + line('Droite', v[1]) : line('Les deux', v)}</ul>`;
+          })
+          .join('')}
+      </div>`;
+  }).join('')}
+      <p class="hint">Calcul de Dowog : moyenne simple des mesures, puis des groupes. Une zone est classée sur sa mesure la plus faible. Le total peut donc différer de celui de l'app d'origine.</p>
+      ${button}`;
+}
+
+/** What a sport asks, and where the user stands for it. */
+function sportsDetail() {
+  const current = SPORTS.find((s) => s.id === view.sport) ?? sport();
+  const values = lastMeasures()?.values ?? {};
+  const measured = zoneRange(values);
+  const level = sportLevel(current, state, values);
+  const zones = Object.entries(current.zones).sort((a, b) => b[1] - a[1]);
+  return `
+      <div class="seg small" role="group" aria-label="Sport">
+        ${SPORTS.map((s) => `<button data-action="sport-info" data-value="${s.id}" aria-pressed="${s.id === current.id}">${esc(s.label)}</button>`).join('')}
+      </div>
+      <div class="card measured">
+        <div class="week-head">
+          <p><b>${level.toFixed(1)}</b><small> / 10 · ta mobilité pour ${esc(current.label)}</small></p>
+        </div>
+        ${pctBar(level * 10)}
+      </div>
+      <div class="card sport-info">${current.info.map((text) => `<p>${esc(text)}</p>`).join('')}</div>
+      <ul class="card needs">${zones
+        .map(([id, need]) => {
+          const tone = scoreFromPct(zonePct(state, id, values, 'min'));
+          return `<li class="s${tone}">
+          <span><span class="ex-name">${esc(zoneLabel[id])}</span><span class="ex-meta">${['', 'Utile', 'Important', 'Essentiel'][need]} · ${measured[id] ? 'mesuré' : 'autotest'}</span></span>
+          <span class="zone-score">${TONE[tone]}</span>
+        </li>`;
+        })
+        .join('')}</ul>
+      <p class="hint">Niveau estimé par Dowog : tes zones, pondérées par ce que le sport leur demande. Un repère, pas une mesure de performance.</p>`;
+}
+
+function viewMeasures() {
+  const entry = view.entry ?? lastMeasures() ?? { ts: null, values: {} };
+  const day = new Date(entry.ts ?? Date.now());
+  const iso = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+  const field = (name, label, value) =>
+    `<label class="num"><span>${label}</span><input name="${name}" type="number" inputmode="numeric" min="0" max="100" step="1" value="${value ?? ''}" aria-label="${label}"></label>`;
+  return `
+  <section class="screen">
+    <header class="bar"><button class="link" data-action="nav" data-to="profile">← Retour</button></header>
+    <p class="eyebrow">Profil</p>
+    <h1>Mes mesures</h1>
+    <p class="lead">En % de l'amplitude complète, de 0 à 100. Laisse vide ce que tu n'as pas.</p>
+    ${banner()}
+    <form data-form="measures" class="stack">
+      <label class="num wide"><span>Date de la mesure</span><input name="date" type="date" value="${iso}" max="${iso > new Date().toISOString().slice(0, 10) ? iso : new Date().toISOString().slice(0, 10)}"></label>
+      ${MEASURES.map(
+        (g) => `<h2 class="group">${esc(g.label)}</h2>
+      <div class="card fields">${g.parts
+        .map((p) => {
+          const v = entry.values[p.id];
+          return `<p class="ex-name">${esc(p.label)}</p>
+        <div class="pair">${p.sides ? field(`${p.id}.0`, 'Gauche', v?.[0]) + field(`${p.id}.1`, 'Droite', v?.[1]) : field(p.id, '%', v)}</div>`;
+        })
+        .join('')}</div>`,
+      ).join('')}
+      <button class="btn primary">Enregistrer</button>
+    </form>
+  </section>`;
+}
+
 // Level of evidence of each rule, said plainly.
 const PROTOCOL = [
   ['Établi', 'L\'étirement tenu augmente l\'amplitude', 'Toutes les revues convergent. Il ne remplace ni l\'échauffement ni le renforcement, n\'améliore pas la posture et ne suffit pas à prévenir les blessures.', '3, 5'],
@@ -878,6 +1010,8 @@ function viewProfile() {
     <button class="btn primary block" data-action="nav" data-to="home">Voir ma première séance</button>`
         : weekCard()
     }
+    ${pendingMeasures ? '<button class="card nudge" data-action="measures"><span class="ex-name">Mesures reçues par le lien</span><span class="ex-meta">Vérifie-les et enregistre-les →</span></button>' : ''}
+    ${measuresCard()}
     ${retestDue() ? '<button class="card nudge" data-action="retest"><span class="ex-name">4 semaines sont passées</span><span class="ex-meta">Refais les tests pour mesurer tes progrès →</span></button>' : ''}
     <h2 class="group">Zones en travail</h2>
     <ul class="zones">${inWork.map((id) => zoneRow(zone(id), dose, true)).join('')}</ul>
@@ -885,6 +1019,8 @@ function viewProfile() {
     <h2 class="group">En entretien</h2>
     <ul class="zones">${others.map((z) => zoneRow(z, dose, false)).join('')}</ul>
     <button class="btn block" data-action="retest">Refaire les tests${state.tests.length ? ` · dernier le ${shortDate.format(new Date(state.tests.at(-1).ts))}` : ''}</button>
+    ${section('measures', 'Mes mesures', measuresDetail())}
+    ${section('sports', 'Ma mobilité par sport', sportsDetail())}
     ${section(
       'settings',
       'Réglages et sauvegarde',
@@ -941,6 +1077,7 @@ const VIEWS = {
   player: viewPlayer,
   done: viewDone,
   profile: viewProfile,
+  measures: viewMeasures,
 };
 
 function render() {
@@ -975,9 +1112,10 @@ const actions = {
       persist();
       return go({ ...view, i: view.i + 1 });
     }
-    state.scores = view.scores;
+    // Zones covered by measures keep the measured score: it is finer than the self-assessment.
+    state.scores = { ...view.scores, ...scoresFromMeasures(lastMeasures()?.values ?? {}) };
     state.testedAt = Date.now();
-    state.tests.push({ ts: state.testedAt, scores: { ...view.scores } });
+    state.tests.push({ ts: state.testedAt, scores: { ...state.scores } });
     state.draft = null;
     persist();
     session = null;
@@ -1057,6 +1195,12 @@ const actions = {
   },
   zone(el) {
     go({ ...view, zone: view.zone === el.dataset.zone ? null : el.dataset.zone });
+  },
+  measures() {
+    go({ name: 'measures', entry: pendingMeasures });
+  },
+  'sport-info'(el) {
+    go({ ...view, sport: el.dataset.value });
   },
   fold(el) {
     go({ ...view, fold: view.fold === el.dataset.id ? null : el.dataset.id });
@@ -1168,8 +1312,46 @@ $app.addEventListener('change', async (event) => {
   render();
 });
 
+function saveMeasures(form) {
+  const num = (name) => {
+    const text = form.get(name)?.toString().trim();
+    return text ? Number(text) : null;
+  };
+  const raw = {};
+  for (const part of PARTS) {
+    if (!part.sides) raw[part.id] = num(part.id);
+    else {
+      // One side only: taken for both.
+      const [left, right] = [num(`${part.id}.0`), num(`${part.id}.1`)];
+      raw[part.id] = [left ?? right, right ?? left];
+    }
+  }
+  const values = cleanValues(raw);
+  if (!Object.keys(values).length) {
+    notice = 'Saisis au moins une mesure, entre 0 et 100.';
+    return render();
+  }
+  const picked = Date.parse(`${form.get('date')}T12:00:00`);
+  const ts = Number.isFinite(picked) && picked < Date.now() ? picked : Date.now();
+  // One entry per day: saving again the same day corrects it.
+  state.measures = state.measures.filter((m) => dayStart(m.ts) !== dayStart(ts));
+  state.measures.push({ ts, values });
+  state.measures.sort((a, b) => a.ts - b.ts);
+  if (state.measures.at(-1).ts === ts) {
+    // The latest measures set the score of the zones they cover; the others keep their self-assessment.
+    Object.assign(state.scores, scoresFromMeasures(values));
+    state.tests.push({ ts: Date.now(), scores: { ...state.scores } });
+    session = null;
+  }
+  pendingMeasures = null;
+  notice = null;
+  persist();
+  go({ name: 'profile', fold: 'measures' });
+}
+
 $app.addEventListener('submit', (event) => {
   event.preventDefault();
+  if (event.target.dataset.form === 'measures') return saveMeasures(new FormData(event.target));
   const name = new FormData(event.target).get('name')?.toString().trim();
   if (!name) return;
   state.name = name;
@@ -1195,7 +1377,7 @@ if ('serviceWorker' in navigator) {
   });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'hidden') {
-      if (updateReady && !player && view.name !== 'test') window.location.reload();
+      if (updateReady && !player && !['test', 'measures'].includes(view.name)) window.location.reload();
     } else if (!player) {
       // An installed app can stay in memory for days: look for a new version when it comes back.
       registered.then((reg) => reg?.update()).catch(() => {});

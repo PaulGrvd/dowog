@@ -22,6 +22,12 @@ chaque push sur `main` republie). Paul a autorisé Claude à publier ce site (20
   interrompue (rechargement, app fermée), geste retour géré dans l'app, tient sans défiler sur petit écran.
 - Mesure : chaque passage de tests est gardé (`state.tests`), progression par zone, rappel après 4 semaines,
   tests illustrés et repris là où on s'est arrêté.
+- Mesures d'amplitude venues d'ailleurs (`js/measures.js`, `MEASURES` dans `js/data.js`) : saisie en % par
+  articulation, gauche et droite, dans Profil > Mes mesures, ou préremplie par un lien `#mesures=…` (rien n'est
+  enregistré sans validation). Elles fixent le score des zones couvertes (mesure la plus faible) et priment sur
+  l'autotest. Score global et par groupe = moyennes simples (diffère de l'app d'origine).
+- Par sport (CrossFit, Course, Golf, Vélo, Hyrox) : ce que le sport demande, niveau estimé sur 10 et zones
+  limitantes, dans Profil > Ma mobilité par sport. Textes rédigés pour Dowog.
 - Données : export / import en fichier, partage de la semaine, demande de stockage persistant.
 - Protocole affiché avec son niveau de preuve (Établi, Probable, Choix de Dowog, Non couvert). Sources :
   ACSM 2011 (citée de mémoire), Thomas 2018, Ingram 2025, Behm 2016, Warneke 2025, lues sur résumés.

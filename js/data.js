@@ -246,11 +246,73 @@ export const EXERCISES = [
 ];
 
 // Sports for activation sessions: how much each zone matters before that sport.
+// zones: what the sport asks of each zone (3 = a lot). info: why, in a few lines.
 export const SPORTS = [
-  { id: 'crossfit', label: 'CrossFit', zones: { ankles: 3, hips: 3, shoulders: 3, thoracic: 3, wrists: 2, adductors: 2, glutes: 2, hamstrings: 2, quads: 1, lowback: 1 } },
-  { id: 'running', label: 'Course', zones: { ankles: 3, hips: 3, hamstrings: 3, glutes: 3, quads: 2, adductors: 1, lowback: 1, thoracic: 1 } },
-  { id: 'golf', label: 'Golf', zones: { thoracic: 3, glutes: 3, shoulders: 3, hips: 2, wrists: 2, lowback: 2, hamstrings: 2, neck: 1 } },
-  { id: 'cycling', label: 'Vélo', zones: { hips: 3, quads: 3, glutes: 2, hamstrings: 2, ankles: 2, lowback: 2, thoracic: 2, neck: 1, shoulders: 1 } },
+  {
+    id: 'crossfit', label: 'CrossFit',
+    zones: { ankles: 3, hips: 3, shoulders: 3, thoracic: 3, wrists: 2, adductors: 2, glutes: 2, hamstrings: 2, quads: 1, lowback: 1 },
+    info: [
+      'Haltérophilie, gymnastique et cardio dans la même séance : il faut de l\'amplitude partout à la fois.',
+      'Squat profond et réception d\'épaulé : chevilles, hanches et adducteurs. Barre au-dessus de la tête : épaules et haut du dos. Position de rack : poignets.',
+      'Quand une zone manque d\'amplitude, une autre compense, le plus souvent le bas du dos.',
+    ],
+  },
+  {
+    id: 'running', label: 'Course',
+    zones: { ankles: 3, hips: 3, hamstrings: 3, glutes: 3, quads: 2, adductors: 1, lowback: 1, thoracic: 1 },
+    info: [
+      'Le même geste répété des milliers de fois, dans une amplitude modeste.',
+      'Des fléchisseurs de hanche souples laissent la jambe partir vers l\'arrière ; la cheville amortit l\'appui puis restitue l\'élan.',
+      'Ischio-jambiers et fessiers travaillent à chaque foulée : c\'est là que les raideurs s\'installent avec le volume.',
+    ],
+  },
+  {
+    id: 'golf', label: 'Golf',
+    zones: { thoracic: 3, glutes: 3, shoulders: 3, hips: 2, wrists: 2, lowback: 2, hamstrings: 2, neck: 1 },
+    info: [
+      'Une rotation rapide, toujours du même côté.',
+      'Elle doit venir du haut du dos et des hanches (rotation interne et externe). Si elles sont limitées, le bas du dos tourne à leur place.',
+      'En haut du backswing, l\'épaule arrière part en rotation externe et le bras avant croise la poitrine.',
+    ],
+  },
+  {
+    id: 'cycling', label: 'Vélo',
+    zones: { hips: 3, quads: 3, glutes: 2, hamstrings: 2, ankles: 2, lowback: 2, thoracic: 2, neck: 1, shoulders: 1 },
+    info: [
+      'Une position fléchie tenue longtemps : hanches fermées, dos arrondi, nuque relevée.',
+      'Fléchisseurs de hanche et quadriceps travaillent raccourcis ; ischio-jambiers et fessiers décident de la bascule du bassin sur la selle.',
+      'Haut du dos et cou encaissent la position : les mobiliser soulage les longues sorties.',
+    ],
+  },
+  {
+    id: 'hyrox', label: 'Hyrox',
+    zones: { ankles: 3, hips: 3, glutes: 2, hamstrings: 2, quads: 2, shoulders: 2, thoracic: 2, adductors: 1, lowback: 1 },
+    info: [
+      '8 km de course coupés par 8 ateliers : des gestes simples, répétés sous fatigue.',
+      'Fentes et wall balls demandent hanches, adducteurs et chevilles ; la course, des fléchisseurs de hanche et des mollets souples.',
+      'Traîneau, rameur et wall balls sollicitent épaules et haut du dos.',
+    ],
+  },
+];
+
+// Measures a user can bring from elsewhere, in % of the full range. zone: the Dowog zone each one informs.
+export const MEASURES = [
+  { id: 'shoulders', label: 'Épaules', parts: [
+    { id: 'sh-int', label: 'Rotation interne', sides: true, zone: 'shoulders' },
+    { id: 'sh-ext', label: 'Rotation externe', sides: true, zone: 'shoulders' },
+  ] },
+  { id: 'overhead', label: 'Bras levés', parts: [
+    { id: 'oh-flex', label: 'Flexion', sides: true, zone: 'shoulders' },
+    { id: 'oh-squat', label: 'Squat bras levés', sides: false, zone: 'thoracic' },
+  ] },
+  { id: 'thorax', label: 'Thorax', parts: [{ id: 'th-rot', label: 'Rotation', sides: true, zone: 'thoracic' }] },
+  { id: 'hips', label: 'Hanches', parts: [
+    { id: 'hp-ext', label: 'Rotation externe', sides: true, zone: 'glutes' },
+    { id: 'hp-flex', label: 'Flexion', sides: true, zone: 'glutes' },
+    { id: 'hp-abd', label: 'Abduction', sides: false, zone: 'adductors' },
+  ] },
+  { id: 'posterior', label: 'Chaîne postérieure', parts: [{ id: 'post', label: 'Souplesse', sides: true, zone: 'hamstrings' }] },
+  { id: 'ankles', label: 'Chevilles', parts: [{ id: 'an-flex', label: 'Flexion', sides: true, zone: 'ankles' }] },
 ];
 
 // Activation: dynamic moves done continuously for `sec` (per side when sides is true).

@@ -1,7 +1,9 @@
 // Profile, priorities and history live on the device only.
+import { cleanValues } from './measures.js';
 const KEY = 'dowog.v1';
 const MAX_HISTORY = 300;
 const MAX_TESTS = 50;
+const MAX_MEASURES = 30;
 
 export const emptyState = () => ({
   v: 2,
@@ -10,6 +12,7 @@ export const emptyState = () => ({
   mods: {}, // zone id -> -2 (excluded) | -1 | 0 | 1
   history: [], // { ts, sec, items: [exercise id], kind, sport }
   tests: [], // { ts, scores }: every completed assessment, to show progress
+  measures: [], // { ts, values }: range-of-motion measures brought from elsewhere, oldest first
   draft: null, // { i, scores }: assessment in progress
   live: null, // { ids, i, entryTs, kind, sport, ts }: session in progress
   banned: [], // exercise ids never to propose
@@ -53,6 +56,11 @@ export function sanitize(raw) {
   const live = state.live;
   const ids = isObject(live) ? strings(live.ids) : [];
   state.live = ids.length && Number.isInteger(live.i) && live.i >= 0 && isDate(live.ts) ? { ...live, ids } : null;
+  state.measures = (Array.isArray(state.measures) ? state.measures : [])
+    .filter((m) => isObject(m) && isDate(m.ts) && isObject(m.values))
+    .map((m) => ({ ts: m.ts, values: cleanValues(m.values) }))
+    .filter((m) => Object.keys(m.values).length)
+    .sort((a, b) => a.ts - b.ts);
   state.banned = strings(state.banned);
   state.voice = state.voice !== false;
   state.beeps = state.beeps !== false;
@@ -72,6 +80,7 @@ export function load() {
 export function save(state) {
   state.history = state.history.slice(-MAX_HISTORY);
   state.tests = state.tests.slice(-MAX_TESTS);
+  state.measures = state.measures.slice(-MAX_MEASURES);
   try {
     localStorage.setItem(KEY, JSON.stringify(state));
     return true;
