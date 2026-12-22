@@ -121,6 +121,19 @@ input:focus { outline: none; border-color: var(--accent); }
 .seg button[aria-pressed="true"] { background: var(--text); color: var(--bg); }
 .seg.small button { min-height: 42px; font-size: 14px; }
 
+.choices { display: flex; flex-direction: column; gap: 12px; margin-top: 4px; }
+.choice {
+  min-height: 84px; padding: 16px 20px; text-align: left;
+  display: flex; flex-direction: column; justify-content: center; gap: 2px;
+  background: var(--surface); border: 1px solid var(--line); border-radius: 20px;
+  transition: transform 0.16s var(--ease), background-color 0.16s ease, border-color 0.16s ease;
+}
+.choice:active { transform: scale(0.97); background: var(--raised); }
+.choice.on { border-color: var(--accent); }
+.choice-title { font-size: 22px; font-weight: 700; letter-spacing: -0.02em; }
+.choice-sub { color: var(--muted); font-size: 14px; }
+h2.group { margin: 10px 2px -6px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+
 /* ---------- tests ---------- */
 
 .progress { height: 4px; border-radius: 2px; background: var(--surface); overflow: hidden; margin-bottom: 8px; }

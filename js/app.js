@@ -21,6 +21,7 @@ const ICONS = {
   pause: '<path d="M8 5v14M16 5v14"/>',
   play: '<path d="M8 5l11 7-11 7z"/>',
   shuffle: '<path d="M3 7h3c5 0 6 10 11 10h4M3 17h3c1.7 0 2.9-1.1 3.9-2.6M13.6 9.6C14.6 8.1 15.8 7 17.5 7H21M18.5 4.5L21 7l-2.5 2.5M18.5 14.5L21 17l-2.5 2.5"/>',
+  library: '<path d="M4 6h16M4 12h16M4 18h10"/>',
   home: '<circle cx="12" cy="13.5" r="7"/><path d="M12 9.5v4l2.5 2M9.5 3h5"/>',
   profile: '<circle cx="12" cy="8" r="4"/><path d="M4.5 20.5c1.2-3.6 4-5.2 7.5-5.2s6.3 1.6 7.5 5.2"/>',
   history: '<path d="M5 20v-8M12 20V4M19 20v-5"/>',
@@ -307,7 +308,7 @@ function finish() {
 // ---------- views ----------
 
 function tabs(active) {
-  const items = [['home', 'Séance'], ['profile', 'Profil'], ['history', 'Historique']];
+  const items = [['library', 'Exercices'], ['home', 'Ma séance'], ['profile', 'Profil']];
   return `<nav class="tabs" aria-label="Navigation">${items
     .map(
       ([to, label]) =>
@@ -355,33 +356,9 @@ function viewTest() {
   </section>`;
 }
 
-function viewHome() {
-  if (!session) newSession();
-  const top = priorities(state, ZONES).slice(0, 3);
-  const total = sessionSeconds(session);
-  const activation = kind() === 'activation';
-  const seg = (label, action, items, current) => `
-    <div class="seg" role="group" aria-label="${label}">
-      ${items.map(([value, text]) => `<button data-action="${action}" data-value="${value}" aria-pressed="${value === current}">${text}</button>`).join('')}
-    </div>`;
+/** One exercise line, expandable to its demonstration and cues. */
+function exRow(ex, open) {
   return `
-  <section class="screen with-tabs with-cta">
-    <p class="eyebrow">Salut ${esc(state.name)}</p>
-    <h1>Ta séance</h1>
-    ${seg('Type de séance', 'kind', Object.entries(KINDS).map(([id, k]) => [id, k.label]), kind())}
-    ${activation ? seg('Sport', 'sport', SPORTS.map((s) => [s.id, s.label]), sport().id) : ''}
-    ${seg('Durée de la séance', 'minutes', KINDS[kind()].durations.map((m) => [m, `${m} min`]), sessionMinutes())}
-    <p class="lead">${
-      activation
-        ? `Mouvements dynamiques pour préparer les zones sollicitées : <b>${esc(sport().label)}</b>.`
-        : `Étirements tenus. Priorités : ${top.map((z) => `<b>${esc(z.label)}</b>`).join(', ')}.`
-    }</p>
-    <p class="plan-head"><span>${session.length} exercice${session.length > 1 ? 's' : ''}</span><span>${minutes(total)}</span></p>
-    <ol class="plan">
-      ${session
-        .map((ex) => {
-          const open = view.open === ex.id;
-          return `
         <li>
           <button class="row" data-action="open" data-id="${ex.id}" aria-expanded="${open}">
             ${thumb(ex)}
@@ -393,15 +370,99 @@ function viewHome() {
           </button>
           ${open ? `<div class="details">${demo(ex, 'Chercher une vidéo')}<p>${esc(ex.cues)}</p></div>` : ''}
         </li>`;
-        })
+}
+
+const choices = (action, items, current) => `
+    <div class="choices">
+      ${items
+        .map(
+          ([value, title, sub]) => `
+      <button class="choice ${value === current ? 'on' : ''}" data-action="${action}" data-value="${value}">
+        <span class="choice-title">${esc(title)}</span>
+        ${sub ? `<span class="choice-sub">${esc(sub)}</span>` : ''}
+      </button>`,
+        )
         .join('')}
-    </ol>
+    </div>`;
+
+/** "Ma séance": type, then sport (activation only), then duration, then the session itself. */
+function viewHome() {
+  const step = view.step ?? 'kind';
+  const activation = kind() === 'activation';
+  const back = '<header class="bar"><button class="link" data-action="home-back">← Retour</button></header>';
+  if (step === 'kind') {
+    return `
+  <section class="screen with-tabs">
+    <p class="eyebrow">Salut ${esc(state.name)}</p>
+    <h1>Ma séance</h1>
+    <p class="lead">Quel type de séance ?</p>
+    ${choices('kind', [
+      ['activation', 'Activation', 'Avant le sport · mouvements dynamiques'],
+      ['daily', 'Quotidienne', 'Pour la forme générale · étirements tenus'],
+    ], kind())}
+  </section>
+  ${tabs('home')}`;
+  }
+  if (step === 'sport') {
+    return `
+  <section class="screen with-tabs">
+    ${back}
+    <p class="eyebrow">Activation</p>
+    <h1>Quel sport ?</h1>
+    ${choices('sport', SPORTS.map((s) => [s.id, s.label]), sport().id)}
+  </section>
+  ${tabs('home')}`;
+  }
+  const recap = activation ? `Activation · ${sport().label}` : 'Quotidienne';
+  if (step === 'minutes') {
+    const names = ['Express', 'Standard', 'Complète'];
+    return `
+  <section class="screen with-tabs">
+    ${back}
+    <p class="eyebrow">${esc(recap)}</p>
+    <h1>Combien de temps ?</h1>
+    ${choices('minutes', KINDS[kind()].durations.map((m, i) => [m, `${m} min`, names[i]]), sessionMinutes())}
+  </section>
+  ${tabs('home')}`;
+  }
+  if (!session) newSession();
+  const total = sessionSeconds(session);
+  return `
+  <section class="screen with-tabs with-cta">
+    ${back}
+    <p class="eyebrow">${esc(recap)} · ${sessionMinutes()} min</p>
+    <h1>Ta séance</h1>
+    <p class="plan-head"><span>${session.length} exercice${session.length > 1 ? 's' : ''}</span><span>${minutes(total)}</span></p>
+    <ol class="plan">${session.map((ex) => exRow(ex, view.open === ex.id)).join('')}</ol>
     <div class="cta">
       <button class="btn square" data-action="shuffle" aria-label="Proposer une autre séance">${icon('shuffle')}</button>
-      <button class="btn primary" data-action="start">${icon('play')}Démarrer</button>
+      <button class="btn primary" data-action="start">${icon('play')}Commencer la séance</button>
     </div>
   </section>
   ${tabs('home')}`;
+}
+
+/** Every exercise of the app, by zone. */
+function viewLibrary() {
+  const dyn = view.filter === 'act';
+  const list = ALL_EXERCISES.filter((e) => Boolean(e.dyn) === dyn);
+  return `
+  <section class="screen with-tabs">
+    <p class="eyebrow">${ALL_EXERCISES.length} exercices</p>
+    <h1>Exercices</h1>
+    <div class="seg" role="group" aria-label="Type d'exercice">
+      <button data-action="filter" data-value="stretch" aria-pressed="${!dyn}">Étirements</button>
+      <button data-action="filter" data-value="act" aria-pressed="${dyn}">Activation</button>
+    </div>
+    ${ZONES.map((z) => {
+      const rows = list.filter((e) => e.zone === z.id);
+      return rows.length
+        ? `<h2 class="group">${esc(z.label)}</h2>
+    <ol class="plan">${rows.map((ex) => exRow(ex, view.open === ex.id)).join('')}</ol>`
+        : '';
+    }).join('')}
+  </section>
+  ${tabs('library')}`;
 }
 
 function viewPlayer() {
@@ -503,29 +564,29 @@ function viewProfile() {
     </ul>
     ${view.fresh ? '<button class="btn primary block" data-action="nav" data-to="home">Voir ma première séance</button>' : ''}
     <button class="btn block" data-action="retest">Refaire les tests</button>
+    ${historyBlock()}
     <button class="link danger" data-action="reset">Effacer mes données</button>
   </section>
   ${tabs('profile')}`;
 }
 
-function viewHistory() {
+function historyBlock() {
   const list = [...state.history].reverse();
   const weekAgo = Date.now() - 7 * 86400000;
   const week = list.filter((h) => h.ts >= weekAgo).length;
   const totalSec = list.reduce((sum, h) => sum + (h.sec ?? 0), 0);
   const date = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long' });
   return `
-  <section class="screen with-tabs">
-    <p class="eyebrow">Historique</p>
-    <h1>Tes séances</h1>
+    <h2 class="group">Mes séances</h2>
     <dl class="stats">
       <div><dt>Séances</dt><dd>${list.length}</dd></div>
-      <div><dt>7 derniers jours</dt><dd>${week}</dd></div>
+      <div><dt>Sur 7 jours</dt><dd>${week}</dd></div>
       <div><dt>Temps total</dt><dd>${list.length ? minutes(totalSec) : '0 min'}</dd></div>
     </dl>
     ${
       list.length
         ? `<ul class="log">${list
+            .slice(0, 10)
             .map((h) => {
               const zones = [...new Set((h.items ?? []).map((id) => exById[id]?.zone).filter(Boolean))];
               return `
@@ -539,10 +600,8 @@ function viewHistory() {
               </li>`;
             })
             .join('')}</ul>`
-        : '<p class="lead">Aucune séance pour l\'instant. La première apparaîtra ici.</p>'
-    }
-  </section>
-  ${tabs('history')}`;
+        : ''
+    }`;
 }
 
 const VIEWS = {
@@ -552,12 +611,12 @@ const VIEWS = {
   player: viewPlayer,
   done: viewDone,
   profile: viewProfile,
-  history: viewHistory,
+  library: viewLibrary,
 };
 
 function render() {
   $app.innerHTML = VIEWS[view.name]();
-  const key = view.name === 'test' ? `test-${view.i}` : view.name;
+  const key = `${view.name}-${view.i ?? view.step ?? view.filter ?? ''}`;
   if (key !== shownView) {
     window.scrollTo(0, 0);
     shownView = key;
@@ -591,27 +650,32 @@ const actions = {
   kind(el) {
     state.kind = el.dataset.value;
     save(state);
-    newSession();
-    go({ name: 'home' });
+    go({ name: 'home', step: kind() === 'activation' ? 'sport' : 'minutes' });
   },
   sport(el) {
     state.sport = el.dataset.value;
     save(state);
-    newSession();
-    go({ name: 'home' });
+    go({ name: 'home', step: 'minutes' });
   },
   minutes(el) {
     state.minutesBy[kind()] = Number(el.dataset.value);
     save(state);
     newSession();
-    go({ name: 'home' });
+    go({ name: 'home', step: 'ready' });
+  },
+  'home-back'() {
+    const prev = { sport: 'kind', minutes: kind() === 'activation' ? 'sport' : 'kind', ready: 'minutes' };
+    go({ name: 'home', step: prev[view.step] ?? 'kind' });
+  },
+  filter(el) {
+    go({ name: 'library', filter: el.dataset.value });
   },
   open(el) {
-    go({ name: 'home', open: view.open === el.dataset.id ? null : el.dataset.id });
+    go({ ...view, open: view.open === el.dataset.id ? null : el.dataset.id });
   },
   shuffle() {
     newSession();
-    go({ name: 'home' });
+    go({ name: 'home', step: 'ready' });
   },
   mod(el) {
     state.mods[el.dataset.zone] = Number(el.dataset.mod);

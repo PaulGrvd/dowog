@@ -23,6 +23,9 @@ sur chaque téléphone (pas de backend, pas de compte).
   intégrée pour arrêter ; pause automatique quand on quitte l'app ; chaque exercice terminé est
   enregistré aussitôt.
 - Interface refaite pour la salle (2026-12-22) : vignettes dans la liste, onglets à icônes, transitions.
+- Trois pages : Exercices (les 98, par zone, étirements ou activation), Ma séance (parcours en étapes :
+  type, sport si activation, durée, puis la séance et « Commencer »), Profil (mobilité, réglages et
+  historique des 10 dernières séances).
 - Revue et QA indépendantes passées ; constats mineurs laissés : un exercice à deux côtés compte même si
   le premier côté a été sauté ; l'ordre par position mélange chaise et sol ; fraîcheur plafonnée à 30 jours.
 - Bibliothèque : 71 étirements et 27 mouvements d'activation (`js/data.js`).
