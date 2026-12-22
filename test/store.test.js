@@ -31,6 +31,10 @@ test('store: a session in progress survives, a broken one is dropped', () => {
   const live = { ids: ['a', 'b'], i: 3, entryTs: null, kind: 'daily', sport: 'golf', ts: 10 };
   assert.deepEqual(sanitize({ live }).live, live);
   assert.equal(sanitize({ live: { ids: ['a'], i: 'x', ts: 1 } }).live, null);
+  assert.equal(sanitize({ live: { ids: [1, 2], i: 0, ts: 1 } }).live, null);
+  assert.equal(sanitize({ draft: { i: -1, scores: {} } }).draft, null);
+  assert.deepEqual(sanitize({ history: [{ ts: 1e300, items: [] }], testedAt: 1e300 }).history, []);
+  assert.equal(sanitize({ testedAt: 1e300 }).testedAt, null);
 });
 
 test('store: export then import gives the same profile, and rejects other files', () => {

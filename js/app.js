@@ -64,7 +64,7 @@ const metaLine = (ex) => `${zoneLabel[ex.zone]} · ${holdLabel(ex)}${GEAR[ex.id]
 const dayStart = (ts) => new Date(ts).setHours(0, 0, 0, 0);
 const shortDate = new Intl.DateTimeFormat('fr-FR', { day: 'numeric', month: 'short' });
 
-const kind = () => (state.kind in KINDS ? state.kind : 'daily');
+const kind = () => (Object.hasOwn(KINDS, state.kind) ? state.kind : 'daily');
 const sport = () => SPORTS.find((s) => s.id === state.sport) ?? SPORTS[0];
 function sessionMinutes() {
   const { durations } = KINDS[kind()];
@@ -92,6 +92,8 @@ function alternatives(ex) {
       e.zone === ex.zone &&
       Boolean(e.dyn) === Boolean(ex.dyn) &&
       e.level <= maxLevel(state, e.zone) &&
+      // Same rule as the engine: nothing that touches an excluded zone, even as a secondary one.
+      [e.zone, ...(e.also ?? [])].every((id) => state.mods[id] !== -2) &&
       !state.banned.includes(e.id) &&
       !session.includes(e),
   );
@@ -122,7 +124,7 @@ function demo(ex, { still = false, flip = false } = {}) {
 // ---------- navigation ----------
 
 // One spare history entry lets the phone's back gesture be handled inside the app.
-let armed = false;
+let armed = Boolean(window.history.state?.dowog);
 function arm() {
   if (armed) return;
   try {
@@ -208,11 +210,13 @@ function beep(freq, dur = 0.12) {
 function say(text) {
   if (!state.voice || !('speechSynthesis' in window)) return;
   try {
-    window.speechSynthesis.cancel();
+    const synth = window.speechSynthesis;
+    // Cancelling right before speaking makes some engines drop the new sentence: cancel only if needed.
+    if (synth.speaking || synth.pending) synth.cancel();
     const u = new SpeechSynthesisUtterance(text);
     u.lang = 'fr-FR';
     u.rate = 1.05;
-    window.speechSynthesis.speak(u);
+    synth.speak(u);
   } catch {
     // voice is a bonus
   }
@@ -354,7 +358,7 @@ function advance(manual) {
     beep(step.type === 'prep' ? 880 : 660, 0.35);
     navigator.vibrate?.(120);
   }
-  if (player.i + 1 >= player.steps.length) return finish();
+  if (player.i + 1 >= player.steps.length) return finish(true);
   setStep(player.i + 1);
 }
 
@@ -406,6 +410,8 @@ function setPaused(paused) {
     window.speechSynthesis?.cancel();
   } else {
     unlockAudio();
+    // Resuming at the very start of a step (resumed session, step changed while paused): say it now.
+    if (player.pausedLeft >= player.steps[player.i].sec * 1000) announce();
     player.endsAt = Date.now() + player.pausedLeft;
     player.pausedLeft = null;
   }
@@ -442,13 +448,14 @@ function togglePause() {
   paintClock(leftMs());
 }
 
-function finish() {
+function finish(completed = false) {
   clearInterval(player.timer);
   letSleep();
   const count = player.done.size;
   const sec = player.entry?.sec ?? 0;
   const total = session.length;
-  if (count) say('Séance terminée');
+  if (completed && count) say('Séance terminée');
+  else window.speechSynthesis?.cancel();
   player = null;
   session = null;
   state.live = null;
@@ -628,6 +635,17 @@ function viewHome() {
   ${tabs('home')}`;
   }
   if (!session) newSession();
+  if (!session.length) {
+    return `
+  <section class="screen with-tabs">
+    ${backBar}
+    <p class="eyebrow">${esc(recap())} · ${sessionMinutes()} min</p>
+    <h1>Aucun exercice possible</h1>
+    <p class="lead">Trop de zones sont exclues ou d'exercices écartés. Rétablis-en dans le Profil.</p>
+    <button class="btn primary block" data-action="nav" data-to="profile">Ouvrir le Profil</button>
+  </section>
+  ${tabs('home')}`;
+  }
   const total = sessionSeconds(session);
   const inWork = focusZones(state, ZONES).map((id) => `<b>${esc(zoneLabel[id])}</b>`).join(', ');
   return `
@@ -1103,6 +1121,7 @@ const actions = {
     paintClock(leftMs());
   },
   skip() {
+    creditCurrent(true);
     const { exIndex } = player.steps[player.i];
     const next = player.steps.findIndex((st) => st.exIndex > exIndex);
     if (next === -1) return finish();
@@ -1143,8 +1162,8 @@ $app.addEventListener('change', async (event) => {
   } else if (window.confirm('Remplacer les données de ce téléphone par celles du fichier ?')) {
     state = imported;
     session = null;
-    persist();
     notice = 'Données importées.';
+    persist();
   }
   render();
 });
@@ -1164,15 +1183,23 @@ document.addEventListener('keydown', (event) => {
 
 if ('serviceWorker' in navigator) {
   const hadController = Boolean(navigator.serviceWorker.controller);
-  navigator.serviceWorker.register('sw.js').catch(() => {});
-  // A new version has taken over: load it, but never in the middle of a session or of the tests.
+  const registered = navigator.serviceWorker.register('sw.js').catch(() => null);
+  // A new version has taken over. Load it without surprising anyone: at once on the first screen,
+  // otherwise the next time the app goes to the background outside a session.
+  let updateReady = false;
+  const idle = () => view.name === 'home' && (view.step ?? 'kind') === 'kind';
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     if (!hadController) return;
-    const reload = () => {
-      if (['player', 'test', 'welcome'].includes(view.name)) return setTimeout(reload, 15000);
-      window.location.reload();
-    };
-    reload();
+    if (idle()) window.location.reload();
+    else updateReady = true;
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      if (updateReady && !player && view.name !== 'test') window.location.reload();
+    } else if (!player) {
+      // An installed app can stay in memory for days: look for a new version when it comes back.
+      registered.then((reg) => reg?.update()).catch(() => {});
+    }
   });
 }
 

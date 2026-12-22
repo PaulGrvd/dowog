@@ -173,7 +173,7 @@ export const EXERCISES = [
   E('th-quad-rot', 'Rotation à quatre pattes', 'thoracic', 'genoux', true, 60, 2, 'À quatre pattes, une main à la nuque. Ouvre le coude vers le plafond et reste en fin de course.'),
 
   // Poignets
-  E('wr-flexors', 'Fléchisseurs du poignet', 'wrists', 'debout', true, 45, 1, 'Bras tendu, paume vers le ciel. L\'autre main ramène les doigts vers le bas et vers toi.'),
+  E('wr-flexors', 'Fléchisseurs du poignet', 'wrists', 'debout', true, 45, 1, 'Bras tendu devant toi, paume vers l\'avant et doigts vers le haut, comme pour dire stop. L\'autre main ramène les doigts vers toi.'),
   E('wr-extensors', 'Extenseurs du poignet', 'wrists', 'debout', true, 45, 1, 'Bras tendu, paume vers le sol, poing fermé. L\'autre main fléchit le poignet vers toi.'),
   E('wr-prayer', 'Prière', 'wrists', 'debout', false, 60, 1, 'Paumes jointes devant la poitrine, descends les mains en gardant les paumes collées, coudes écartés.'),
   E('wr-quad-rev', 'Poignets à quatre pattes, doigts vers soi', 'wrists', 'genoux', false, 60, 2, 'À quatre pattes, paumes à plat, doigts tournés vers les genoux. Recule les fesses vers les talons.'),

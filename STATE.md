@@ -38,7 +38,7 @@ chaque push sur `main` republie). Paul a autorisé Claude à publier ce site (20
 ## Reste à faire (audit du 2026-12-22)
 - Jamais testé sur un vrai téléphone : son et voix en mode silencieux sur iPhone, écran maintenu allumé en
   app installée, geste retour Android, installation.
-- Figures encore peu lisibles ou fausses : poignets (fléchisseurs / extenseurs), mollet / soléaire, rotations
+- Figures encore peu lisibles ou fausses : mollet / soléaire, rotations
   (cou, buste), vues de dessus, flexions avant (buste sur les jambes), pigeon, héros, passages au bâton.
 - Tests : toujours une autoévaluation à 4 niveaux (pas de mesure en cm, pas de gauche / droite séparés) ; il
   manque la rotation de hanche et l'épaule bras levé.
@@ -46,5 +46,6 @@ chaque push sur `main` republie). Paul a autorisé Claude à publier ce site (20
   (grand dorsal, rotation interne de hanche, TFL), pas de renforcement en amplitude ni de contracter-relâcher.
 - Produit : pas de programme sur plusieurs semaines, pas de ressenti en fin de séance, rien de partagé entre
   les deux utilisateurs au-delà du message « Partager ma semaine ».
+- Aucun test automatique de `js/app.js` (lecteur, reprise, geste retour) : vérifié par captures seulement.
 - Technique : pas de CI (un push publie même si les tests échouent), rendu par remplacement complet du DOM,
   pas de `.envrc`.

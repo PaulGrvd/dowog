@@ -1,7 +1,7 @@
 // Offline support. The whole app is one versioned set of files: a new version is downloaded
 // completely before it replaces the old one, so files of two versions are never mixed.
 // CACHE is written by `npm run stamp` from the content of ASSETS.
-const CACHE = 'dowog-00edeb1ee3';
+const CACHE = 'dowog-38815e46d7';
 const ASSETS = [
   './',
   'styles.css',
@@ -43,9 +43,14 @@ self.addEventListener('fetch', (event) => {
   // Clips are streamed by the browser (range requests): not kept offline.
   if (request.headers.has('range') || url.pathname.includes('/videos/')) return;
   event.respondWith(
-    caches
-      .open(CACHE)
-      .then((cache) => cache.match(/\/(index\.html)?$/.test(url.pathname) ? './' : request, { ignoreSearch: true }))
-      .then((cached) => cached ?? fetch(request)),
+    caches.open(CACHE).then(async (cache) => {
+      const key = /\/(index\.html)?$/.test(url.pathname) ? './' : request;
+      const cached = await cache.match(key, { ignoreSearch: true });
+      if (cached) return cached;
+      // The system may have emptied the cache: fill it again as files are asked for.
+      const response = await fetch(request);
+      if (response.ok) cache.put(key, response.clone());
+      return response;
+    }),
   );
 });

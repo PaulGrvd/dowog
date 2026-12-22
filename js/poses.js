@@ -46,7 +46,7 @@ const STRETCHES = {
   'th-quad-rot': { ...quad, sw: -5, face: 0.1, aR: [96, 252], hl: ['upback'], from: { sw: 0, face: 1, aR: [292, 112] } },
 
   // ---------- Poignets ----------
-  'wr-flexors': { ...stand, aR: [0, 0, 255], aL: [348, 4], hl: ['wristR', 'faR'], from: { aR: [0, 0, 0], aL: [268, 272] } },
+  'wr-flexors': { ...stand, aR: [0, 0, 105], aL: [12, 356], hl: ['wristR', 'faR'], from: { aR: [0, 0, 0], aL: [268, 272] } },
   'wr-extensors': { ...stand, aR: [0, 0, 265], aL: [350, 2], hl: ['wristR', 'faR'], from: { aR: [0, 0, 0], aL: [268, 272] } },
   'wr-prayer': { ...standF, aR: [290, 180, 90], aL: [250, 0, 90], hl: ['wristR'], from: { aR: [270, 140, 90], aL: [270, 40, 90] } },
   'wr-quad-rev': { ...quad, x: 56, aR: [287, 287, 180], lR: [252, 180, 180], hl: ['wristR', 'faR'], from: { x: 62, aR: [270, 270, 180], lR: [270, 180, 180] } },

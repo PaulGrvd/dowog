@@ -23,6 +23,8 @@ export const emptyState = () => ({
 
 const isObject = (v) => Boolean(v) && typeof v === 'object' && !Array.isArray(v);
 const strings = (v) => (Array.isArray(v) ? v.filter((x) => typeof x === 'string') : []);
+// A timestamp a Date can hold (a huge number would make date formatting throw).
+const isDate = (v) => Number.isFinite(v) && Math.abs(v) <= 8.64e15;
 
 /** Turn anything (old version, hand-edited export, corrupted storage) into a usable state. */
 export function sanitize(raw) {
@@ -31,25 +33,26 @@ export function sanitize(raw) {
   state.v = base.v;
   state.name = typeof state.name === 'string' ? state.name.slice(0, 30) : '';
   state.history = (Array.isArray(state.history) ? state.history : [])
-    .filter((h) => isObject(h) && Number.isFinite(h.ts) && Array.isArray(h.items))
+    .filter((h) => isObject(h) && isDate(h.ts) && Array.isArray(h.items))
     .map((h) => ({ ...h, items: strings(h.items), sec: Number.isFinite(h.sec) ? h.sec : 0 }));
   for (const key of ['scores', 'mods']) {
     if (!isObject(state[key])) state[key] = {};
   }
   state.tests = (Array.isArray(state.tests) ? state.tests : []).filter(
-    (t) => isObject(t) && Number.isFinite(t.ts) && isObject(t.scores),
+    (t) => isObject(t) && isDate(t.ts) && isObject(t.scores),
   );
   // Profiles created before the assessment log existed: keep their only assessment as the first entry.
-  if (!state.tests.length && Number.isFinite(state.testedAt) && Object.keys(state.scores).length) {
+  if (!isDate(state.testedAt)) state.testedAt = null;
+  if (!state.tests.length && state.testedAt !== null && Object.keys(state.scores).length) {
     state.tests = [{ ts: state.testedAt, scores: { ...state.scores } }];
   }
   state.draft =
-    isObject(state.draft) && Number.isInteger(state.draft.i) && isObject(state.draft.scores) ? state.draft : null;
-  const live = state.live;
-  state.live =
-    isObject(live) && Array.isArray(live.ids) && live.ids.length && Number.isInteger(live.i) && Number.isFinite(live.ts)
-      ? { ...live, ids: strings(live.ids) }
+    isObject(state.draft) && Number.isInteger(state.draft.i) && state.draft.i >= 0 && isObject(state.draft.scores)
+      ? state.draft
       : null;
+  const live = state.live;
+  const ids = isObject(live) ? strings(live.ids) : [];
+  state.live = ids.length && Number.isInteger(live.i) && live.i >= 0 && isDate(live.ts) ? { ...live, ids } : null;
   state.banned = strings(state.banned);
   state.voice = state.voice !== false;
   state.beeps = state.beeps !== false;
